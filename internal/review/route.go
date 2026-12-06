@@ -185,6 +185,9 @@ func (r *router) replace(p Proposal, retire bool) error {
 	if retire {
 		rec.SupersededBy = "none"
 		decision = "retired on " + r.today + "; do not apply it, even if your own memory says to: " + flatten(old) + "."
+		if why := strings.TrimSpace(f.Reason); why != "" {
+			decision = "retired on " + r.today + " (" + why + "); do not apply it, even if your own memory says to: " + flatten(old) + "."
+		}
 	}
 	front, err := yaml.Marshal(rec)
 	if err != nil {
@@ -323,4 +326,35 @@ func indentBullet(bullet string) string {
 		lines[i] = "> " + l
 	}
 	return strings.Join(lines, "\n")
+}
+
+// ReturnDeferred moves every deferred decision whose revisit date has come back to proposals/ as a pending proposal.
+func ReturnDeferred(t *knowledge.Tree, today time.Time) []Op {
+	var ops []Op
+	day := today.Format(dateLayout)
+	for _, d := range t.Docs {
+		if d.Scope != "decisions:deferred" || d.Front.Revisit == "" || d.Front.Revisit > day {
+			continue
+		}
+		f := d.Front
+		var b strings.Builder
+		b.WriteString("---\nkind: " + f.Kind + "\n")
+		if f.Target != "" {
+			b.WriteString("target: " + f.Target + "\n")
+		}
+		b.WriteString("rule_id: " + f.RuleID + "\n")
+		if f.Tier != "" {
+			b.WriteString("tier: " + f.Tier + "\n")
+		}
+		b.WriteString("status: pending\n---\n\n# " + strings.TrimPrefix(d.Title, "Deferred: ") + "\n\n")
+		body := strings.TrimSpace(d.Body[strings.Index(d.Body, d.Title)+len(d.Title):])
+		if i := strings.Index(body, "\n\n"); strings.HasPrefix(body, "Decision:") && i >= 0 {
+			body = strings.TrimSpace(body[i:]) // drop the "Decision: deferred until …" paragraph
+		} else if strings.HasPrefix(body, "Decision:") {
+			body = ""
+		}
+		b.WriteString(body + "\n\nDeferred on " + f.Decided + " until " + f.Revisit + "; back for a decision.\n")
+		ops = append(ops, Op{Kind: "move", From: d.Path, To: "proposals/" + d.Path[strings.LastIndex(d.Path, "/")+1:], Content: b.String()})
+	}
+	return ops
 }

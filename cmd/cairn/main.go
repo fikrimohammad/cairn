@@ -25,7 +25,8 @@ commands:
   sync      apply the latest release (or --tag) to Hindsight; --verify-only checks without changing anything
   run       run the scheduled jobs (sync every 10 minutes) until SIGTERM
   route     move decided proposals where their decision puts them; --dry-run prints only
-  bot       bot check --repo owner/name: prove the cairn bot App can act on that repo
+  command   apply the slash commands in a PR comment (--author, --body-file) and print the replies
+  bot       bot check|token|comment --repo owner/name: act as the cairn bot App
   version   print the version
   help      print this help
 `
@@ -38,6 +39,7 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"run":      runScheduled,
 	"route":    runRoute,
 	"bot":      runBot,
+	"command":  runCommand,
 	"version": func(_ []string, stdout, _ io.Writer) int {
 		sayf(stdout, "%s\n", version)
 		return 0

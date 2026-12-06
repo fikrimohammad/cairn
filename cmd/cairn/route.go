@@ -17,6 +17,7 @@ func runRoute(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	root := fs.String("root", ".", "repo root")
 	dry := fs.Bool("dry-run", false, "print the file operations; change nothing")
+	returnDeferred := fs.Bool("return-deferred", false, "instead, bring deferred proposals whose revisit date has come back to proposals/")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -25,8 +26,10 @@ func runRoute(args []string, stdout, stderr io.Writer) int {
 		sayf(stderr, "cairn route: %v\n", err)
 		return 2
 	}
-	ops, err := review.Route(tree, time.Now().UTC())
-	if err != nil {
+	var ops []review.Op
+	if *returnDeferred {
+		ops = review.ReturnDeferred(tree, time.Now().UTC())
+	} else if ops, err = review.Route(tree, time.Now().UTC()); err != nil {
 		sayf(stderr, "cairn route: %v\n", err)
 		return 1
 	}
@@ -67,4 +70,38 @@ func applyOp(root string, op review.Op) error {
 		return os.Remove(filepath.Join(root, filepath.FromSlash(op.From)))
 	}
 	return nil
+}
+
+// runCommand applies the slash commands in a PR comment (review-tooling.md) and writes the bot's reply to stdout.
+func runCommand(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("command", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	root := fs.String("root", ".", "repo root")
+	author := fs.String("author", "", "the comment author's GitHub login")
+	bodyFile := fs.String("body-file", "", "a file holding the comment body")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	body, err := os.ReadFile(*bodyFile)
+	if err != nil || *author == "" {
+		sayf(stderr, "cairn command: --author and a readable --body-file are required\n")
+		return 2
+	}
+	tree, err := knowledge.LoadTree(os.DirFS(*root))
+	if err != nil {
+		sayf(stderr, "cairn command: %v\n", err)
+		return 2
+	}
+	owners, _ := os.ReadFile(filepath.Join(*root, "CODEOWNERS"))
+	res := review.Commands(tree, *author, review.Owners(string(owners)), string(body), time.Now().UTC())
+	for _, op := range res.Ops {
+		if err := applyOp(*root, op); err != nil {
+			sayf(stderr, "cairn command: %v\n", err)
+			return 2
+		}
+	}
+	for _, r := range res.Replies {
+		sayf(stdout, "- %s\n", r)
+	}
+	return 0
 }

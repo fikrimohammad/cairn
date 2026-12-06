@@ -1,0 +1,113 @@
+# Reusable: route decided proposals inside a knowledge repo's PR, acting as the cairn bot GitHub App
+# (docs/cairn-bot.md). On a PR push it routes whatever was decided by editing; on a PR comment it first applies the
+# comment's slash commands (CODEOWNERS only) and replies. It commits and pushes only when files changed, so the bot's
+# own push, which re-triggers it, changes nothing and stops there. On a schedule it returns due deferred proposals in
+# a new PR. The caller pins this workflow and cairn-ref to the same commit SHA and passes the App's secrets.
+name: knowledge-route
+
+on:
+  workflow_call:
+    inputs:
+      cairn-ref:
+        description: the cairn commit SHA this workflow is pinned to
+        required: true
+        type: string
+    secrets:
+      app-id:
+        required: true
+      app-key:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  route:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: fikrimohammad/cairn
+          ref: ${{ inputs.cairn-ref }}
+          path: cairn
+          persist-credentials: false
+      - name: build cairn
+        working-directory: cairn
+        run: go build -o "$RUNNER_TEMP/cairn" ./cmd/cairn
+      - name: act as the cairn bot
+        env:
+          APP_KEY: ${{ secrets.app-key }}
+          CAIRN_BOT_APP_ID: ${{ secrets.app-id }}
+        run: |
+          umask 077
+          printf '%s\n' "$APP_KEY" > "$RUNNER_TEMP/bot.pem"
+          token=$(CAIRN_BOT_KEY_FILE="$RUNNER_TEMP/bot.pem" "$RUNNER_TEMP/cairn" bot token --repo "$GITHUB_REPOSITORY")
+          echo "::add-mask::$token"
+          {
+            echo "BOT_TOKEN=$token"
+            echo "CAIRN_BOT_KEY_FILE=$RUNNER_TEMP/bot.pem"
+            echo "CAIRN_BOT_APP_ID=$CAIRN_BOT_APP_ID"
+          } >> "$GITHUB_ENV"
+      - name: find the branch
+        id: branch
+        env:
+          GH_TOKEN: ${{ env.BOT_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          PR_FROM_PUSH: ${{ github.event.pull_request.number }}
+          PR_FROM_COMMENT: ${{ github.event.issue.number }}
+        run: |
+          case "$EVENT" in
+            pull_request) pr=$PR_FROM_PUSH ;;
+            issue_comment) pr=$PR_FROM_COMMENT ;;
+            *) echo "ref=main" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          echo "ref=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .head.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.branch.outputs.ref }}
+          token: ${{ env.BOT_TOKEN }}
+          path: knowledge
+      - name: apply the comment's commands
+        if: github.event_name == 'issue_comment'
+        env:
+          BODY: ${{ github.event.comment.body }}
+          AUTHOR: ${{ github.event.comment.user.login }}
+          PR: ${{ steps.branch.outputs.pr }}
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/comment.md"
+          "$RUNNER_TEMP/cairn" command --root knowledge --author "$AUTHOR" --body-file "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/reply.md"
+          if [ -s "$RUNNER_TEMP/reply.md" ]; then
+            "$RUNNER_TEMP/cairn" bot comment --repo "$GITHUB_REPOSITORY" --pr "$PR" --body-file "$RUNNER_TEMP/reply.md"
+          fi
+      - name: route
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
+            "$RUNNER_TEMP/cairn" route --root knowledge --return-deferred
+          else
+            "$RUNNER_TEMP/cairn" route --root knowledge
+          fi
+      - name: commit and push
+        working-directory: knowledge
+        env:
+          GH_TOKEN: ${{ env.BOT_TOKEN }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then echo "nothing to route"; exit 0; fi
+          git config user.name "cairn bot"
+          git config user.email "cairn-bot@users.noreply.github.com"
+          git add -A
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
+            branch="proposals/returned-$(date -u +%Y-%m-%d)"
+            git switch -c "$branch"
+            git commit -q -m "Return deferred proposals whose revisit date has come"
+            git push -q origin "$branch"
+            gh pr create --head "$branch" --base main --label proposals \
+              --title "Deferred proposals back for a decision ($(date -u +%Y-%m-%d))" \
+              --body "Their revisit date has come. Decide each one by editing its status or commenting /accept, /reject or /defer."
+          else
+            git commit -q -m "Route decided proposals"
+            git push -q
+          fi
