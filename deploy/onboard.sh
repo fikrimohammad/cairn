@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # onboard.sh: connect this engineer's Claude Code to cairn's knowledge in local Hindsight (docs: agent-onboarding.md).
 #
-#   deploy/onboard.sh --stage a --project <project>=<repo path> [--project ...] [--dry-run]
+#   deploy/onboard.sh --stage a --scan <folder> [--scan ...] [--dry-run]
 #   deploy/onboard.sh --stage b [--dry-run | --sandbox <dir>]    (Stage B: only after the engineer's go-ahead)
 #   deploy/onboard.sh --rollback <backup dir>
-#   deploy/onboard.sh --check --project <project>=<repo path> [--project ...]
+#   deploy/onboard.sh --check --scan <folder> [--scan ...]
 #
+# --scan finds every git clone under a folder (up to 4 levels deep) whose origin remote is listed in some project's
+# projects/<p>/project.md (repos: [owner/name]); that is the whole mapping, nothing is configured per repo.
 # Stage A registers MCP servers with `claude mcp` and merges permissions into ~/.claude/settings.json:
 #   user scope:  cairn-company, cairn-decisions (knowledge search)
 #   per repo:    cairn-rules (the project's pinned chain; every tool denied), cairn-project, cairn-team-<team>
@@ -29,7 +31,7 @@ PLUGIN_MCP=hindsight-plugin   # the plugin's own MCP server, beside the native `
 READ_TOOLS="search_knowledge_bank list_knowledge_documents get_knowledge_document list_knowledge_tags get_knowledge_bank"
 WRITE_TOOLS="ingest_knowledge_text delete_knowledge_document delete_knowledge_bank"
 
-STAGE="" DRY=0 CHECK=0 PROJECTS="" SANDBOX="" ROLLBACK=""
+STAGE="" DRY=0 CHECK=0 SCAN="" PROJECTS="" SANDBOX="" ROLLBACK=""
 die() { echo "onboard: $*" >&2; exit 1; }
 say() { echo "$*"; }
 
@@ -37,7 +39,7 @@ usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --stage) STAGE=${2:-}; shift 2 ;;
-    --project) PROJECTS="$PROJECTS ${2:-}"; shift 2 ;;
+    --scan) SCAN="$SCAN ${2:-}"; shift 2 ;;
     --knowledge) KNOWLEDGE=${2:-}; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     --check) CHECK=1; shift ;;
@@ -84,6 +86,24 @@ project_field() {
 # repo_of <path>: owner/name of the clone's origin remote.
 repo_of() {
   git -C "$1" remote get-url origin 2>/dev/null | sed -e 's#^git@github.com:##' -e 's#^https://github.com/##' -e 's#\.git$##'
+}
+
+# discover: one "project=path" line for every clone under the --scan folders whose origin remote a project.md lists.
+discover() {
+  [ -n "$KNOWLEDGE" ] || die "set --knowledge (or CAIRN_KNOWLEDGE) to the knowledge repo checkout"
+  local dir git clone repo f proj
+  for dir in $SCAN; do
+    [ -d "$dir" ] || die "--scan: $dir is not a folder"
+    find "$dir" -maxdepth 4 -type d -name .git -prune -print 2>/dev/null | sort | while read -r git; do
+      clone=$(dirname "$git")
+      repo=$(repo_of "$clone")
+      [ -n "$repo" ] || continue
+      for f in "$KNOWLEDGE"/projects/*/project.md; do
+        proj=$(basename "$(dirname "$f")")
+        case " $(project_field "$proj" repos) " in *" $repo "*) printf '%s=%s\n' "$proj" "$clone" ;; esac
+      done
+    done
+  done
 }
 
 # current_url <name> <dir>: the URL of the server visible from dir, or nothing.
@@ -154,14 +174,13 @@ $(perms_for cairn-project)
 d mcp__cairn-rules"
   for p in $PROJECTS; do
     proj=${p%%=*} path=${p#*=}
-    [ -d "$path/.git" ] || die "$path is not a git clone"
     repo=$(repo_of "$path")
-    case " $(project_field "$proj" repos) " in
-      *" $repo "*) ;;
-      *) die "$path is a clone of $repo, which projects/$proj/project.md doesn't list" ;;
-    esac
     teams=$(project_field "$proj" teams)
     say "project $proj → $path ($repo; teams: $teams)"
+    if [ "$(basename "$path")" != "${repo#*/}" ]; then
+      say "warn    $path: the folder name differs from the repo name ${repo#*/}; captured sessions are tagged with" \
+        "the folder name (repo:$(basename "$path")), so promotion can't match them to $proj. Rename the clone."
+    fi
     ensure_server local cairn-rules "$HS/mcp/org-chain-$proj/" "$path"
     ensure_server local cairn-project "$HS/mcp/kb/org-project-$proj/" "$path"
     for team in $teams; do
@@ -256,7 +275,7 @@ ask() {
 }
 
 check() {
-  local p path proj team teams names list cfg perms first="" out
+  local p path proj team teams names list cfg perms first="" firstproj="" out
   perms=$(jq -c '.permissions // {}' "$SETTINGS" 2>/dev/null || echo '{}')
   if printf '%s' "$perms" | jq -e '.deny | index("mcp__cairn-rules")' >/dev/null; then
     pass "cairn-rules: every tool denied"
@@ -265,7 +284,7 @@ check() {
   fi
   for p in $PROJECTS; do
     proj=${p%%=*} path=${p#*=}
-    [ -n "$first" ] || first=$path
+    [ -n "$first" ] || { first=$path; firstproj=$proj; }
     teams=$(project_field "$proj" teams)
     list=$(cd "$path" && claude mcp list 2>&1)
     names="hindsight cairn-company cairn-decisions cairn-rules cairn-project"
@@ -311,23 +330,37 @@ check() {
       fail "claude-code: a mission or the standing-lessons mental model is missing"
     fi
   fi
-  [ -n "$first" ] || { say "no --project given: skipped the session checks"; return; }
+  [ -n "$first" ] || { say "no clone found by --scan: skipped the session checks"; return; }
+  # The cases come from the knowledge repo itself; only the first clone found is asked, to keep the cost down.
+  local kp1 fproj fteam rule rid words
+  kp1=$(sed -n 's/^- KP1\. //p' "$KNOWLEDGE/company/knowledge-precedence.md" | cut -d' ' -f1-6)
   out=$(ask "$first" "Without using any tool, quote verbatim the first sentence of rule KP1 from your pinned rules. Reply with the sentence only.")
   case $out in
-    *"When company, team and project knowledge disagree"*) pass "pinned rules delivered (KP1 quoted with no tools)" ;;
+    *"$kp1"*) pass "pinned rules delivered (KP1 quoted with no tools)" ;;
     *) fail "pinned rules not delivered: $(printf '%s' "$out" | head -c 200)" ;;
   esac
-  for p in $PROJECTS; do
-    case ${p%%=*} in monster-hunter-wilds-builder) path=${p#*=} ;; *) continue ;; esac
-    out=$(ask "$path" "Search the cairn-team-backend knowledge server for the backend rule about integration tests that need an environment variable. Reply with that rule's id only.")
-    case $out in *BE1*) pass "team rule found by search (BE1)" ;; *) fail "team rule not found: $(printf '%s' "$out" | head -c 200)" ;; esac
-    out=$(ask "$path" "Search the cairn-project knowledge server: which teams work on this project? Reply with the team names only, comma-separated.")
-    case $out in *backend*frontend*infra*|*backend*infra*frontend*) pass "project knowledge found by search (its teams)" ;;
-      *) fail "project knowledge not found: $(printf '%s' "$out" | head -c 200)" ;; esac
-  done
+  fproj=$firstproj
+  fteam=$(project_field "$fproj" teams | cut -d' ' -f1)
+  rule=$(cat "$KNOWLEDGE/teams/$fteam/"*.md 2>/dev/null | grep -m1 -E '^- [A-Z][A-Z0-9]*-?[0-9]+\. ' || true)
+  if [ -n "$rule" ]; then
+    rid=$(printf '%s' "$rule" | sed -E 's/^- ([^ ]+)\. .*/\1/')
+    words=$(printf '%s' "$rule" | sed -E 's/^- [^ ]+\. //' | cut -d' ' -f1-10)
+    out=$(ask "$first" "Search the cairn-team-$fteam knowledge server for the rule that says: \"$words\". Reply with that rule's id only.")
+    case $out in *"$rid"*) pass "team rule found by search ($rid)" ;; *) fail "team rule $rid not found: $(printf '%s' "$out" | head -c 200)" ;; esac
+  fi
+  out=$(ask "$first" "Search the cairn-project knowledge server: which teams work on this project? Reply with the team names only, comma-separated.")
+  local missing=""
+  for team in $(project_field "$fproj" teams); do case $out in *"$team"*) ;; *) missing="$missing $team" ;; esac; done
+  if [ -z "$missing" ]; then pass "project knowledge found by search (the teams of $fproj)"; else fail "project search missed:$missing"; fi
 }
 
 if [ -n "$ROLLBACK" ]; then rollback "$ROLLBACK"; exit 0; fi
+if [ -n "$SCAN" ]; then
+  PROJECTS=$(discover | tr '\n' ' ')
+  [ -n "$PROJECTS" ] || die "no clone under$SCAN has an origin remote that a project.md lists"
+elif [ "$STAGE" = a ]; then
+  die "--stage a needs --scan <folder> (where the product repos are cloned)"
+fi
 case $STAGE in a) stage_a ;; b) stage_b ;; esac
 if [ "$CHECK" = 1 ]; then
   check
