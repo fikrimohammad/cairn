@@ -1,39 +1,90 @@
 # cairn
 
-cairn turns a team's written engineering knowledge into what coding agents receive. It works on a separate,
-private **knowledge repo** of Markdown rules and decisions, and delivers it to [Hindsight](https://hindsight.ai)
-banks that Claude Code reads:
+Turn a team's written engineering knowledge into what coding agents receive: validate, release and sync it into Hindsight.
 
-- **validate** a knowledge repo on every PR: front matter, rule ids, the pinned-rule budget, secrets, links, proposals;
-- **bundle** a tagged release of it into a checksummed tarball;
-- **sync** the latest release into Hindsight, touching only banks whose id starts with `org-`;
-- **route** decided proposals into place inside the PR;
-- **onboard** an engineer's Claude Code: pinned rules and knowledge search per repo, optional session capture.
+Rules, conventions and decisions live as Markdown in a **knowledge repo**. cairn checks every change to it, packages
+each tagged version as a release, and keeps [Hindsight](https://hindsight.ai) banks in step with the latest release.
+Claude Code then gets the mandatory rules in every session and finds the rest by search.
 
-This repo holds only code. Rules live in the knowledge repo.
+## Install
 
-## A knowledge repo
+Go 1.26 or later:
 
-```
-company/            rules for every project
-teams/<team>/       rules for one team
-projects/<p>/       project.md (teams: [...], repos: [owner/name]) and project rules
-decisions/          rejected/, deferred/, superseded/ records
-proposals/          proposals under review
+```sh
+go install github.com/fikrimohammad/cairn/cmd/cairn@latest
 ```
 
-Each document has front matter (`tier: mandatory | recommended | reference`, `decided`, and for mandatory rules
-`review_by` and `check`) and one bullet per rule: `- ABC1. Rule text.` Mandatory rules are pinned into every session
-of the projects they reach, within the 4,000-character limit of Hindsight's MCP server instructions; the rest are
+## Usage
+
+Check a knowledge repo:
+
+```console
+$ cairn validate --root ~/src/my-knowledge
+ok: 22 documents, 182 rules
+```
+
+A problem is reported by check, file and line, and the command exits 1:
+
+```console
+$ cairn validate --root ~/src/my-knowledge
+V9 teams/backend/api.md:8: looks like a github token: remove it, or reword if it isn't one
+
+1 finding(s)
+```
+
+Build a release bundle for a tag:
+
+```console
+$ cairn bundle --root ~/src/my-knowledge --tag v2026.12.06 --out dist
+bundle-v2026.12.06.tar.gz: 7 banks, 21 documents, 3 chains
+```
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `cairn validate --root <dir>` | Check front matter, rule ids, the pinned-rule budget, links, secrets and proposals |
+| `cairn bundle --root <dir> --tag <tag>` | Validate, then write `bundle-<tag>.tar.gz` and its `.sha256` |
+| `cairn route --root <dir> [--dry-run]` | Move decided proposals to where their decision puts them |
+| `cairn sync [--tag <tag>] [--verify-only]` | Apply the latest release to Hindsight |
+| `cairn run` | Run `sync` every 10 minutes until stopped |
+
+## The knowledge repo
+
+```
+company/          rules for every project
+teams/<team>/     rules for one team
+projects/<p>/     project.md (teams: [...], repos: [owner/name]) and project rules
+decisions/        rejected, deferred and superseded records
+proposals/        proposals under review
+```
+
+Each document has front matter and one bullet per rule:
+
+```markdown
+---
+tier: mandatory          # mandatory | recommended | reference
+decided: 2026-12-06
+review_by: 2027-06-06    # mandatory only, at most 6 months after decided
+check: agent             # mandatory only
+---
+
+# Service security
+
+- SEC3. Every handler that takes an object id from the caller checks that the caller may access that object.
+```
+
+Mandatory rules are pinned into every session of the projects they apply to. Recommended and reference rules are
 found by search.
 
-Its CI calls the reusable workflows here, pinned by commit SHA:
+### CI for the knowledge repo
+
+Call cairn's reusable workflows, pinned to one commit, and pass the same commit as `cairn-ref`:
 
 ```yaml
 # .github/workflows/validate.yml
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 jobs:
@@ -41,50 +92,41 @@ jobs:
     uses: fikrimohammad/cairn/.github/workflows/knowledge-validate.yml@<sha>
     with:
       cairn-ref: <sha>
-      require-decided: ${{ contains(github.event.pull_request.labels.*.name, 'proposals') }}
-
-# .github/workflows/release.yml
-on:
-  push:
-    tags: ["v*"]
-permissions:
-  contents: write
-jobs:
-  release:
-    uses: fikrimohammad/cairn/.github/workflows/knowledge-release.yml@<sha>
-    with:
-      cairn-ref: <sha>
 ```
 
-Releases are tagged `vYYYY.MM.DD[.N]`.
+`knowledge-release.yml` publishes a release for each `v*` tag; its caller needs `permissions: contents: write`.
 
-## Commands
+## Syncing into Hindsight
 
-```
-go run ./cmd/cairn validate --root <knowledge repo> [--require-decided]
-go run ./cmd/cairn bundle   --root <knowledge repo> --tag v2026.12.04 --out dist
-go run ./cmd/cairn route    --root <knowledge repo> [--dry-run]
-go run ./cmd/cairn sync     [--tag <tag>] [--verify-only]     # reads CAIRN_* from the environment
-go run ./cmd/cairn run                                         # sync every 10 minutes until SIGTERM
-deploy/onboard.sh --help
-```
+`cairn sync` and `cairn run` read their settings from the environment:
 
-`sync` and `run` read `CAIRN_HINDSIGHT_URL`, `CAIRN_HINDSIGHT_KEY`, `CAIRN_REPO` (the knowledge repo, `owner/name`),
-`CAIRN_GITHUB_TOKEN` (read-only access to that repo's releases) and `CAIRN_STATE_DIR` (default `/cairn/state`).
+| Variable | Value |
+|---|---|
+| `CAIRN_HINDSIGHT_URL` | Hindsight's address, e.g. `http://hindsight:8888` |
+| `CAIRN_HINDSIGHT_KEY` | Hindsight's API key |
+| `CAIRN_REPO` | the knowledge repo, `owner/name` |
+| `CAIRN_GITHUB_TOKEN` | a token that can read that repo's releases |
+| `CAIRN_STATE_DIR` | where state is kept (default `/cairn/state`) |
 
-The container image runs `cairn run`:
+It only creates, changes or deletes banks whose id starts with `org-`. To run it as a container:
 
-```
+```sh
 docker build -t cairn:<version> --build-arg VERSION=<version> -f deploy/cairn/Dockerfile .
 ```
 
-## Development
+To connect Claude Code to those banks, see `deploy/onboard.sh --help`.
 
-```
+## Contributing
+
+Issues and pull requests are welcome. Before you push:
+
+```sh
 go vet ./... && go test -race ./...
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
-GOOS=darwin GOARCH=arm64 go build ./...
-git config core.hooksPath githooks      # pre-push: no direct push to main; vet and tests
 ```
 
-In a knowledge repo clone, `git config core.hooksPath <this checkout>/githooks` runs `cairn validate` before each push.
+`git config core.hooksPath githooks` runs these checks on every push.
+
+## License
+
+[Apache-2.0](LICENSE)
