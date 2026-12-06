@@ -204,3 +204,31 @@ func TestRejectWithoutSupportersStillValidates(t *testing.T) {
 		t.Errorf("routed tree fails validate: %v", f)
 	}
 }
+
+func TestReturnDeferred(t *testing.T) {
+	ops, err := review.Route(load(t, fixture()), today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routed := apply(fixture(), ops) // holds decisions/deferred/defer-otel.md, revisit 2027-01-15
+	if got := review.ReturnDeferred(load(t, routed), time.Date(2027, 1, 14, 0, 0, 0, 0, time.UTC)); len(got) != 0 {
+		t.Errorf("before the revisit date: %v, want nothing", got)
+	}
+	back := review.ReturnDeferred(load(t, routed), time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC))
+	if len(back) != 1 || back[0].From != "decisions/deferred/defer-otel.md" || back[0].To != "proposals/defer-otel.md" {
+		t.Fatalf("on the revisit date: %+v", back)
+	}
+	returned := apply(routed, back)
+	p := string(returned["proposals/defer-otel.md"].Data)
+	for _, s := range []string{"status: pending", "rule_id: BE12", "# Span names", "- BE12. Name spans after the operation.", "Evidence: review of PR 42."} {
+		if !strings.Contains(p, s) {
+			t.Errorf("returned proposal lacks %q:\n%s", s, p)
+		}
+	}
+	if strings.Contains(p, "Decision: deferred") {
+		t.Errorf("the deferral decision came back with the proposal:\n%s", p)
+	}
+	if f := validate.Run(load(t, returned)); len(f) != 0 {
+		t.Errorf("returned tree fails validate: %v", f)
+	}
+}

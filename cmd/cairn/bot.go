@@ -13,16 +13,19 @@ import (
 	"github.com/fikrimohammad/cairn/internal/githubapp"
 )
 
-// runBot is `cairn bot check --repo owner/name`: prove the cairn bot App can act on repo. It reads the App ID from
-// CAIRN_BOT_APP_ID and the private key from the file CAIRN_BOT_KEY_FILE, and prints the token's expiry, never the token.
+// runBot acts as the cairn bot App on repo: `check` proves it is installed (printing only the token's expiry),
+// `token` prints an installation token for a workflow to capture and mask, `comment` comments on a PR. It reads the App
+// ID from CAIRN_BOT_APP_ID and the private key from the file CAIRN_BOT_KEY_FILE.
 func runBot(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "check" {
-		sayf(stderr, "usage: cairn bot check --repo owner/name\n")
+	if len(args) == 0 || (args[0] != "check" && args[0] != "token" && args[0] != "comment") {
+		sayf(stderr, "usage: cairn bot check|token|comment --repo owner/name [--pr N --body-file F]\n")
 		return 2
 	}
-	fs := flag.NewFlagSet("bot check", flag.ContinueOnError)
+	fs := flag.NewFlagSet("bot "+args[0], flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	repo := fs.String("repo", os.Getenv("CAIRN_REPO"), "the repo the App is installed on (owner/name)")
+	pr := fs.Int("pr", 0, "comment: the pull request number")
+	bodyFile := fs.String("body-file", "", "comment: a file holding the comment body")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
@@ -38,7 +41,22 @@ func runBot(args []string, stdout, stderr io.Writer) int {
 		sayf(stdout, "FAIL app %d on %s: %v\n", app.ID, *repo, err)
 		return 1
 	}
-	sayf(stdout, "PASS app %d is installed on %s; installation token valid until %s\n", app.ID, *repo, tok.ExpiresAt.UTC().Format("2006-01-02 15:04 MST"))
+	switch args[0] {
+	case "token": // for a workflow: captured into a masked variable, never echoed
+		sayf(stdout, "%s\n", tok.Value)
+	case "comment":
+		body, err := os.ReadFile(*bodyFile)
+		if err != nil || *pr == 0 {
+			sayf(stderr, "cairn bot comment: --pr and a readable --body-file are required\n")
+			return 2
+		}
+		if err := app.Repo(*repo, tok).Comment(ctx, *pr, string(body)); err != nil {
+			sayf(stderr, "cairn bot comment: %v\n", err)
+			return 1
+		}
+	default:
+		sayf(stdout, "PASS app %d is installed on %s; installation token valid until %s\n", app.ID, *repo, tok.ExpiresAt.UTC().Format("2006-01-02 15:04 MST"))
+	}
 	return 0
 }
 
