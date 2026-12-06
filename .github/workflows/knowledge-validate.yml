@@ -1,0 +1,42 @@
+# Reusable: validate a knowledge repo with cairn. Call it from the knowledge repo, pinned by commit SHA, and pass the
+# same SHA as cairn-ref so the cairn code that validates matches the workflow:
+#   uses: fikrimohammad/cairn/.github/workflows/knowledge-validate.yml@<sha>
+#   with: { cairn-ref: <sha> }
+name: knowledge-validate
+
+on:
+  workflow_call:
+    inputs:
+      cairn-ref:
+        description: the cairn commit SHA this workflow is pinned to
+        required: true
+        type: string
+      require-decided:
+        description: also fail on pending proposals (V12; for PRs labelled proposals)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: knowledge
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: fikrimohammad/cairn
+          ref: ${{ inputs.cairn-ref }}
+          path: cairn
+      - name: validate the knowledge tree
+        working-directory: cairn
+        env:
+          REQUIRE_DECIDED: ${{ inputs.require-decided }}
+        run: |
+          flags=""
+          if [ "$REQUIRE_DECIDED" = true ]; then flags="--require-decided"; fi
+          go run ./cmd/cairn validate --root ../knowledge $flags

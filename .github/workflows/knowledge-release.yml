@@ -1,0 +1,41 @@
+# Reusable: on a v* tag of a knowledge repo, build the release bundle with cairn and publish it with its checksum.
+# The caller grants contents: write and pins this workflow and cairn-ref to the same commit SHA.
+name: knowledge-release
+
+on:
+  workflow_call:
+    inputs:
+      cairn-ref:
+        description: the cairn commit SHA this workflow is pinned to
+        required: true
+        type: string
+
+permissions:
+  contents: write # create the release and upload its assets
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: knowledge
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: fikrimohammad/cairn
+          ref: ${{ inputs.cairn-ref }}
+          path: cairn
+      # cairn bundle validates the tree first and refuses to build on any finding or a malformed tag.
+      - name: bundle
+        working-directory: cairn
+        run: go run ./cmd/cairn bundle --root ../knowledge --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --out ../dist
+      - name: verify the checksum
+        working-directory: dist
+        run: sha256sum -c "bundle-$GITHUB_REF_NAME.tar.gz.sha256"
+      - name: publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Knowledge release $GITHUB_REF_NAME from $GITHUB_SHA, built by cairn ${{ inputs.cairn-ref }}. Applied to Hindsight by cairn sync."

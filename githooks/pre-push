@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# pre-push for cairn's repos: the branch rules, kept locally because GitHub Free can't protect a private repo.
+# Refuses a direct push to main and the deletion of a v* tag. Then, in the cairn code repo, runs vet and tests; in a
+# knowledge repo, runs `cairn validate` from the cairn checkout this hook lives in.
+# Enable once per clone:  git config core.hooksPath <path to the cairn checkout>/githooks
+set -euo pipefail
+
+zero=0000000000000000000000000000000000000000
+while read -r _ local_sha remote_ref _; do
+  if [[ "$remote_ref" == "refs/heads/main" ]]; then
+    echo "pre-push: main changes only through a PR with a green validate check; push a branch instead." >&2
+    exit 1
+  fi
+  if [[ "$remote_ref" == refs/tags/v* && "$local_sha" == "$zero" ]]; then
+    echo "pre-push: release tags are never deleted ($remote_ref)." >&2
+    exit 1
+  fi
+done
+
+repo=$(git rev-parse --show-toplevel)
+cairn=$(cd "$(dirname "$0")/.." && pwd)
+if [[ "$repo" == "$cairn" ]]; then
+  cd "$cairn"
+  go vet ./...
+  go test ./...
+else
+  (cd "$cairn" && go run ./cmd/cairn validate --root "$repo")
+fi
