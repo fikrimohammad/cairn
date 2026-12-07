@@ -48,7 +48,7 @@ jobs:
           REQUIRE_DECIDED: ${{ inputs.require-decided }}
           AUTO: ${{ inputs.auto }}
         run: |
-          flags=""
-          if [ "$REQUIRE_DECIDED" = true ]; then flags="--require-decided"; fi
-          if [ "$AUTO" = true ]; then flags="$flags --auto-base ../base"; fi
-          go run ./cmd/cairn validate --root ../knowledge $flags
+          flags=()
+          if [ "$REQUIRE_DECIDED" = true ]; then flags+=(--require-decided); fi
+          if [ "$AUTO" = true ]; then flags+=(--auto-base ../base); fi
+          go run ./cmd/cairn validate --root ../knowledge "${flags[@]}"
