@@ -17,7 +17,6 @@ func validRepo() fstest.MapFS {
 tier: mandatory
 decided: 2026-12-04
 review_by: 2027-06-04
-check: agent
 ---
 
 # Knowledge precedence — MANDATORY
@@ -70,9 +69,9 @@ func TestStructureChecksFail(t *testing.T) {
 		{"V1 bad date", func(m fstest.MapFS) {
 			m["teams/platform/api.md"] = &fstest.MapFile{Data: []byte("---\ntier: reference\ndecided: 04/12/2026\n---\n")}
 		}, "V1", "teams/platform/api.md", "want YYYY-MM-DD"},
-		{"V1 mandatory without check", func(m fstest.MapFS) {
-			m["teams/platform/api.md"] = &fstest.MapFile{Data: []byte("---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-01-04\n---\n")}
-		}, "V1", "teams/platform/api.md", "needs check"},
+		{"V1 check is no longer a key", func(m fstest.MapFS) {
+			m["teams/platform/api.md"] = &fstest.MapFile{Data: []byte("---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-01-04\ncheck: agent\n---\n")}
+		}, "V1", "teams/platform/api.md", `unknown front-matter key "check"`},
 		{"V1 typo key", func(m fstest.MapFS) {
 			m["teams/platform/api.md"] = &fstest.MapFile{Data: []byte("---\ntier: reference\ndecided: 2026-12-04\nreveiw_by: 2027-01-04\n---\n")}
 		}, "V1", "teams/platform/api.md", `unknown front-matter key "reveiw_by"`},
@@ -97,7 +96,7 @@ func TestStructureChecksFail(t *testing.T) {
 		}, "V7", "company/knowledge-precedence.md", "missing"},
 		{"V7 missing KP2", func(m fstest.MapFS) {
 			m["company/knowledge-precedence.md"] = &fstest.MapFile{Data: []byte(
-				"---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\ncheck: agent\n---\n- KP1. only one\n")}
+				"---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\n---\n- KP1. only one\n")}
 		}, "V7", "company/knowledge-precedence.md", "KP2 is missing"},
 		{"V7 not mandatory", func(m fstest.MapFS) {
 			m["company/knowledge-precedence.md"] = &fstest.MapFile{Data: []byte(

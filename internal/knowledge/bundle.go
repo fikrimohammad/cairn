@@ -30,24 +30,6 @@ type Manifest struct {
 	SHA256 map[string]string   `json:"sha256"` // every bundle file except manifest.json → hex digest
 }
 
-// Checks is checks.json: which mandatory rules CI enforces, and which repo belongs to which teams and project.
-type Checks struct {
-	Rules map[string]RuleCheck `json:"rules"`
-	Repos map[string]RepoScope `json:"repos"`
-}
-
-// RuleCheck is one enforced rule: its check (builtin:<name> or test) and where it applies.
-type RuleCheck struct {
-	Check string `json:"check"`
-	Scope string `json:"scope"` // company, team:<t> or project:<p>
-}
-
-// RepoScope maps a product repo to its project and that project's teams.
-type RepoScope struct {
-	Teams   []string `json:"teams"`
-	Project string   `json:"project"`
-}
-
 // DocID encodes a repo path as a knowledge-bank document id: Hindsight's REST routes can't address ids with "/".
 func DocID(path string) string { return strings.ReplaceAll(path, "/", "__") }
 
@@ -68,24 +50,6 @@ func BankFor(d Doc) string {
 
 // ChainBank is the memory bank holding a project's pinned chain as MCP server instructions.
 func ChainBank(project string) string { return "org-chain-" + project }
-
-// BuildChecks derives checks.json from the tree.
-func (t *Tree) BuildChecks() Checks {
-	c := Checks{Rules: map[string]RuleCheck{}, Repos: map[string]RepoScope{}}
-	for _, d := range t.Docs {
-		if (d.Folder == Company || d.Folder == Team || d.Folder == Project) && d.Front.Tier == "mandatory" && d.Front.Check != "agent" {
-			for _, r := range d.Rules {
-				c.Rules[r.ID] = RuleCheck{Check: d.Front.Check, Scope: d.Scope}
-			}
-		}
-		if d.Folder == Project && strings.Count(d.Path, "/") == 2 && strings.HasSuffix(d.Path, "/project.md") {
-			for _, repo := range d.Front.Repos {
-				c.Repos[repo] = RepoScope{Teams: d.Front.Teams, Project: strings.TrimPrefix(d.Scope, "project:")}
-			}
-		}
-	}
-	return c
-}
 
 // Bundle builds the release tarball for tag. The same tree, tag and commit always give byte-identical output.
 func (t *Tree) Bundle(tag, commit string) ([]byte, Manifest, error) {
@@ -112,11 +76,6 @@ func (t *Tree) Bundle(tag, commit string) ([]byte, Manifest, error) {
 		m.Chains[ChainBank(project)] = p
 		files[p] = []byte(text)
 	}
-	checks, err := json.MarshalIndent(t.BuildChecks(), "", "  ")
-	if err != nil {
-		return nil, Manifest{}, err
-	}
-	files["checks.json"] = append(checks, '\n')
 	for p, data := range files {
 		sum := sha256.Sum256(data)
 		m.SHA256[p] = hex.EncodeToString(sum[:])

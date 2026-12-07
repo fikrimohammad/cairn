@@ -32,8 +32,8 @@ const (
 // tree is a small knowledge repo: company rules, one team, two projects.
 func tree() fstest.MapFS {
 	return fstest.MapFS{
-		"company/knowledge-precedence.md": {Data: []byte("---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\ncheck: agent\n---\n\n- KP1. Specific wins.\n- KP2. Memory is advisory.\n")},
-		"teams/backend/go.md":             {Data: []byte("---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\ncheck: agent\n---\n\n- BE1. Skip without env.\n")},
+		"company/knowledge-precedence.md": {Data: []byte("---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\n---\n\n- KP1. Specific wins.\n- KP2. Memory is advisory.\n")},
+		"teams/backend/go.md":             {Data: []byte("---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\n---\n\n- BE1. Skip without env.\n")},
 		"projects/api/project.md":         {Data: []byte("---\ntier: reference\ndecided: 2026-12-04\nteams: [backend]\nrepos: [owner/api]\n---\n")},
 		"projects/web/project.md":         {Data: []byte("---\ntier: reference\ndecided: 2026-12-04\nteams: [backend]\nrepos: [owner/web]\n---\n")},
 	}

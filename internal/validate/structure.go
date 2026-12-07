@@ -12,8 +12,8 @@ import (
 var tiers = map[string]bool{"mandatory": true, "recommended": true, "reference": true}
 
 // documentKeys are the front-matter keys a knowledge document may carry; anything else is likely a typo.
-var documentKeys = map[string]bool{"tier": true, "decided": true, "review_by": true, "supersedes": true, "check": true,
-	"teams": true, "repos": true}
+var documentKeys = map[string]bool{"tier": true, "decided": true, "review_by": true, "supersedes": true, "teams": true,
+	"repos": true}
 
 // decisionKeys lists, per decisions/ subfolder, the keys that must be present (any others are allowed).
 var decisionKeys = map[string][]string{
@@ -44,9 +44,6 @@ func frontMatter(t *knowledge.Tree) []Finding {
 			}
 			checkDate(add, d.Path, "decided", f.Decided, true)
 			checkDate(add, d.Path, "review_by", f.ReviewBy, f.Tier == "mandatory")
-			if f.Tier == "mandatory" && f.Check == "" {
-				add(d.Path, "a mandatory document needs check: builtin:<name>, test or agent")
-			}
 			for _, k := range sortedKeys(f.Raw) {
 				if !documentKeys[k] {
 					add(d.Path, "unknown front-matter key %q", k)
@@ -183,5 +180,3 @@ func sortedKeys(m map[string]any) []string {
 	sort.Strings(keys)
 	return keys
 }
-
-func sortStrings(s []string) { sort.Strings(s) }

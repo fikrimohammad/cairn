@@ -103,10 +103,7 @@ func (r *router) acceptNew(p Proposal) error {
 		var b strings.Builder
 		b.WriteString("---\ntier: " + f.Tier + "\ndecided: " + r.today + "\n")
 		if f.Tier == "mandatory" {
-			if f.Check == "" {
-				return errors.New("a new mandatory file needs check: in the proposal")
-			}
-			b.WriteString("review_by: " + r.reviewBy + "\ncheck: " + f.Check + "\n")
+			b.WriteString("review_by: " + r.reviewBy + "\n")
 		}
 		b.WriteString("---\n\n# " + p.Doc.Title + "\n\n" + p.Bullet + "\n")
 		r.files[f.Target] = b.String()
