@@ -1,0 +1,112 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	"github.com/fikrimohammad/cairn/internal/checks"
+)
+
+// runChecks is `cairn checks plan|report` (rule-checks.md): which tools apply to a checkout, and the report of their
+// findings on the lines a pull request changed.
+func runChecks(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || (args[0] != "plan" && args[0] != "report") {
+		sayf(stderr, "usage: cairn checks plan [--root dir] | cairn checks report --base <ref> --findings <file> [...]\n")
+		return 2
+	}
+	fs := flag.NewFlagSet("checks "+args[0], flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	root := fs.String("root", ".", "the product repo checkout")
+	base := fs.String("base", "", "report: the PR's base commit")
+	full := fs.Bool("full", false, "report: keep findings on every line, not only changed ones")
+	mode := fs.String("mode", checks.ModeReport, "report: report (never fails) or block")
+	var files multiFlag
+	fs.Var(&files, "findings", "report: a findings file (JSON lines); repeatable")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if args[0] == "plan" {
+		p, err := checks.PlanFor(os.DirFS(*root))
+		if err != nil {
+			sayf(stderr, "cairn checks plan: %v\n", err)
+			return 2
+		}
+		out, err := json.MarshalIndent(p, "", "  ")
+		if err != nil {
+			sayf(stderr, "cairn checks plan: %v\n", err)
+			return 2
+		}
+		sayf(stdout, "%s\n", out)
+		return 0
+	}
+	if *mode != checks.ModeReport && *mode != checks.ModeBlock {
+		sayf(stderr, "cairn checks report: --mode is report or block\n")
+		return 2
+	}
+	var all []checks.Finding
+	for _, f := range files {
+		r, err := os.Open(f)
+		if err != nil {
+			sayf(stderr, "cairn checks report: %v\n", err)
+			return 2
+		}
+		fs, err := checks.ReadFindings(r)
+		_ = r.Close()
+		if err != nil {
+			sayf(stderr, "cairn checks report: %s: %v\n", f, err)
+			return 2
+		}
+		all = append(all, fs...)
+	}
+	changed := checks.Changed{}
+	if !*full {
+		if *base == "" {
+			sayf(stderr, "cairn checks report: --base is required unless --full\n")
+			return 2
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		out, err := exec.CommandContext(ctx, "git", "-C", *root, "diff", "-U0", "--no-color", "-M", *base+"...HEAD").Output()
+		if err != nil {
+			sayf(stderr, "cairn checks report: git diff: %v\n", err)
+			return 2
+		}
+		if changed, err = checks.ParseDiff(string(out)); err != nil {
+			sayf(stderr, "cairn checks report: %v\n", err)
+			return 2
+		}
+	}
+	rep := checks.Filter(all, changed, *full, *mode)
+	for _, f := range rep.Kept {
+		sayf(stdout, "%s\n", f)
+	}
+	summary := rep.Summary(*mode)
+	sayf(stdout, "\n%s", summary)
+	if p := os.Getenv("GITHUB_STEP_SUMMARY"); p != "" {
+		if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+			_, _ = f.WriteString(summary)
+			_ = f.Close()
+		}
+	}
+	if rep.Fail {
+		return 1
+	}
+	return 0
+}
+
+// multiFlag collects a repeatable string flag.
+type multiFlag []string
+
+func (m *multiFlag) String() string { return strings.Join(*m, ",") }
+
+func (m *multiFlag) Set(v string) error {
+	*m = append(*m, v)
+	return nil
+}
