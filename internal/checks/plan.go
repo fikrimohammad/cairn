@@ -15,6 +15,7 @@ type Plan struct {
 	Dockerfiles []string `json:"dockerfiles"` // Dockerfile, *.Dockerfile, Dockerfile.*
 	Migrations  []string `json:"migrations"`  // *.sql under a migrations/ directory
 	Scripts     []string `json:"scripts"`     // *.sh
+	GoFiles     []string `json:"-"`           // non-test .go files, for cairn's own Go check
 }
 
 // Tool names, as findings report them.
@@ -54,6 +55,8 @@ func PlanFor(fsys fs.FS) (Plan, error) {
 			p.Migrations = append(p.Migrations, name)
 		case strings.HasSuffix(base, ".sh"):
 			p.Scripts = append(p.Scripts, name)
+		case strings.HasSuffix(base, ".go") && !strings.HasSuffix(base, "_test.go"):
+			p.GoFiles = append(p.GoFiles, name)
 		}
 		return nil
 	})
