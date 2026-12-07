@@ -97,7 +97,7 @@ REPO=$clean BASE=$base OUT=$work/broken-out MODE=block PR_TITLE="feat(svc): brea
   "$CHECKS/run.sh" > "$work/broken.out" 2>&1
 code=$?
 set -e
-if [ "$code" != 1 ] || ! grep -qE "^golangci-lint (TOOL|BE7) " "$work/broken.out"; then
+if [ "$code" != 1 ] || ! grep -qE "^golangci-lint TOOL .*type-check" "$work/broken.out"; then
   cat "$work/broken.out"
   echo "SELFTEST FAIL: code that doesn't build passed (exit $code) without a golangci-lint finding"
   fail=1

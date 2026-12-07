@@ -19,6 +19,7 @@ MODE=${MODE:-report}
 FULL=${FULL:-false}
 
 GOLANGCI=github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+GOLANGCI_LINUX_AMD64_SHA256=9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea # its release tarball
 GITLEAKS=zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 HADOLINT=hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
 SQUAWK=squawk-cli@2.74.0
@@ -58,27 +59,55 @@ if [ -n "${PR_TITLE:-}" ]; then
   parse commitlint --in "$OUT/commitlint.txt" > "$OUT/commitlint.jsonl"
 fi
 
-# golangci-lint with the pinned shared config (BE7) and go-servicekit's sdkcheck (GO1, GO3, GO4, GO16), per module
+# golangci-lint with the pinned shared config (BE7) and go-servicekit's sdkcheck (GO1, GO3, GO4, GO16), per module.
+# Only the modules whose Go files the PR changed: findings anywhere else are on unchanged lines (all modules when FULL).
 if has golangci-lint; then
-  n=0
-  while read -r dir; do
-    n=$((n + 1))
+  golangci=(go run "$GOLANGCI") # built from source, unless the pinned release binary is available for this platform
+  if [ "$(uname -sm)" = "Linux x86_64" ]; then
+    bin="$OUT/bin/golangci-lint"
+    mkdir -p "$OUT/bin"
+    if curl -fsSL -o "$OUT/bin/golangci.tgz" \
+      https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-linux-amd64.tar.gz &&
+      echo "$GOLANGCI_LINUX_AMD64_SHA256  $OUT/bin/golangci.tgz" | sha256sum -c --quiet - &&
+      tar -xzf "$OUT/bin/golangci.tgz" -O golangci-lint-2.15.0-linux-amd64/golangci-lint > "$bin" && chmod +x "$bin"; then
+      golangci=("$bin")
+    fi
+    rm -f "$OUT/bin/golangci.tgz"
+  fi
+  sdkcheck=""
+  if [ -n "${SERVICEKIT:-}" ] && (cd "$SERVICEKIT" && GOWORK=off go build -o "$OUT/bin/sdkcheck" ./.github/scripts/sdkcheck/sdkcheck.go); then
+    sdkcheck="$OUT/bin/sdkcheck"
+  fi
+  modules=$(list go_modules)
+  changed=$(git -C "$REPO" diff --name-only "$BASE...HEAD" -- '*.go' '*go.mod' '*go.sum')
+  # owner <file>: the innermost module that holds the file
+  owner() { local m best=""; for m in $modules; do
+    if { [ "$m" = . ] || [ "${1#"$m"/}" != "$1" ]; } && [ ${#m} -ge ${#best} ]; then best=$m; fi; done; echo "$best"; }
+  touched=$(for f in $changed; do owner "$f"; done | sort -u)
+  for dir in $modules; do
+    slug=$(echo "$dir" | tr '/.' '__')
+    if [ "$FULL" != true ] && ! printf '%s\n' "$touched" | grep -qxF "$dir"; then
+      echo "golangci-lint, sdkcheck: skipped $dir (the PR changes no Go file in it)"
+      continue
+    fi
     module=$(sed -n 's/^module[[:space:]]*//p' "$REPO/$dir/go.mod" | head -1)
-    sed "s#MODULE_PATH/#$module/#" "$CHECKS/go/.golangci.yml" > "$OUT/golangci-$n.yml"
+    sed "s#MODULE_PATH/#$module/#" "$CHECKS/go/.golangci.yml" > "$OUT/golangci-$slug.yml"
     code=0
-    (cd "$REPO/$dir" && go run "$GOLANGCI" run --config "$OUT/golangci-$n.yml" --path-mode abs --output.json.path=stdout \
-      --output.text.path=/dev/null ./...) > "$OUT/golangci-$n.out" 2>"$OUT/golangci-$n.err" || code=$?
+    (cd "$REPO/$dir" && "${golangci[@]}" run --config "$OUT/golangci-$slug.yml" --path-mode abs --output.json.path=stdout \
+      --output.text.path=/dev/null ./...) > "$OUT/golangci-$slug.out" 2>"$OUT/golangci-$slug.err" || code=$?
     if [ "$code" -le 1 ]; then # 0: clean, 1: issues; anything else is golangci-lint failing
-      parse golangci-lint --in "$OUT/golangci-$n.out" --dir "$dir" --root "$REPO" > "$OUT/golangci-$n.jsonl"
+      parse golangci-lint --in "$OUT/golangci-$slug.out" --dir "$dir" --root "$REPO" > "$OUT/golangci-$slug.jsonl"
     else
-      failed golangci-lint "in $dir, exit $code: $(tail -c 300 "$OUT/golangci-$n.err")" > "$OUT/golangci-$n.jsonl"
+      failed golangci-lint "in $dir, exit $code: $(tail -c 300 "$OUT/golangci-$slug.err")" > "$OUT/golangci-$slug.jsonl"
     fi
-    rm -f "$OUT/golangci-$n.out" # it carries each finding's source line
-    if [ -n "${SERVICEKIT:-}" ]; then
-      (cd "$REPO/$dir" && GOWORK=off go run "$SERVICEKIT/.github/scripts/sdkcheck/sdkcheck.go" ./...) > "$OUT/sdkcheck-$n.out" 2>&1 || true
-      parse sdkcheck --in "$OUT/sdkcheck-$n.out" --dir "$dir" > "$OUT/sdkcheck-$n.jsonl"
+    rm -f "$OUT/golangci-$slug.out" # it carries each finding's source line
+    if [ -n "$sdkcheck" ]; then
+      (cd "$REPO/$dir" && "$sdkcheck" ./...) > "$OUT/sdkcheck-$slug.out" 2>&1 || true
+      parse sdkcheck --in "$OUT/sdkcheck-$slug.out" --dir "$dir" > "$OUT/sdkcheck-$slug.jsonl"
+    elif [ -n "${SERVICEKIT:-}" ]; then
+      failed sdkcheck "it didn't build from $SERVICEKIT" > "$OUT/sdkcheck-$slug.jsonl"
     fi
-  done < <(list go_modules)
+  done
 fi
 
 # hadolint on every Dockerfile (INF1, CT1, CT2)
@@ -101,4 +130,13 @@ findings=()
 for f in "$OUT"/*.jsonl; do findings+=(--findings "$f"); done
 full=()
 if [ "$FULL" = true ]; then full=(--full); fi
-"$CAIRN" checks report --root "$REPO" --base "$BASE" --mode "$MODE" ${full[@]+"${full[@]}"} "${findings[@]}"
+code=0
+"$CAIRN" checks report --root "$REPO" --base "$BASE" --mode "$MODE" ${full[@]+"${full[@]}"} "${findings[@]}" || code=$?
+
+# every finding per check, changed lines or not: a check that suddenly reports far fewer is worth a look
+counts=$(for f in "$OUT"/*.jsonl; do n=$(basename "$f" .jsonl); printf '%6d  %s\n' "$(grep -c . "$f" || true)" "${n/-/ }"; done)
+printf '\nfindings per check, all lines:\n%s\n' "$counts"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  printf '\n<details><summary>Findings per check, all lines</summary>\n\n<pre>\n%s\n</pre>\n</details>\n' "$counts" >> "$GITHUB_STEP_SUMMARY"
+fi
+exit "$code"

@@ -38,6 +38,10 @@ func TestParseGolangci(t *testing.T) {
 		strings.Contains(fs[0].String(), "s3cr3t") {
 		t.Errorf("absolute path = %v, %v; want backend/auth/y.go and no source line", fs, err)
 	}
+	tc := `{"Issues":[{"FromLinter":"typecheck","Text":": # example.com/tc/b\nb/b.go:7:28: undefined: x","Pos":{"Filename":"/repo/b/b.go","Line":7}}]}`
+	if fs, err := ParseGolangci(tc, ".", "/repo"); err != nil || len(fs) != 1 || fs[0].Rule != "TOOL" || fs[0].Line != 0 {
+		t.Errorf("a typecheck issue = %v, %v; want one TOOL finding without a line, so it is never hidden as old", fs, err)
+	}
 	if fs, err := ParseGolangci("", ".", "/repo"); err != nil || fs != nil {
 		t.Errorf("empty output = %v, %v", fs, err)
 	}
