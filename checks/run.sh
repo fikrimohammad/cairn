@@ -50,6 +50,7 @@ fi
 if [ -n "${PR_TITLE:-}" ]; then
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/commitlint.XXXXXX")
   cp "$CHECKS/commitlint.config.mjs" "$tmp/"
+  docker pull -q "$NODE" >/dev/null 2>&1 || true # else docker's "Unable to find image" lands in commitlint's output
   printf '%s\n' "$PR_TITLE" | docker run --rm -i -v "$tmp:/w" -w /w -e NPM_CONFIG_UPDATE_NOTIFIER=false \
     -e NPM_CONFIG_FUND=false -e NPM_CONFIG_LOGLEVEL=error "$NODE" \
     npx --yes "${COMMITLINT[@]}" commitlint --config commitlint.config.mjs > "$OUT/commitlint.txt" 2>&1 || true
