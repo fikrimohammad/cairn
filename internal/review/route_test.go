@@ -232,3 +232,31 @@ func TestReturnDeferred(t *testing.T) {
 		t.Errorf("returned tree fails validate: %v", f)
 	}
 }
+
+// TestRetireDropsEmptySection: retiring a section's last rule removes its heading; a section with rules or text left keeps it.
+func TestRetireDropsEmptySection(t *testing.T) {
+	doc := "---\ntier: recommended\ndecided: 2026-12-04\n---\n\n# Go\n\nIntro.\n\n" +
+		"## Lint\n- BE5. Lint clean,\n  with no nolint.\n\n" +
+		"## Errors\n- BE6. Handle once.\n- BE8. Wrap with care.\n\n" +
+		"## Notes\n- BE9. Note.\n\nSources: Go wiki.\n\n" +
+		"## Tail\n- BE7. Last.\n"
+	fsys := fstest.MapFS{
+		"README.md":           {Data: []byte("# cairn\n")},
+		"CODEOWNERS":          {Data: []byte("* @owner\n")},
+		"teams/backend/go.md": {Data: []byte(doc)},
+	}
+	for _, id := range []string{"BE5", "BE6", "BE9", "BE7"} {
+		fsys["proposals/retire-"+strings.ToLower(id)+".md"] = proposal("kind: retire\nrule_id: "+id+"\nstatus: accepted\n", "Retire "+id, "")
+	}
+	ops, err := review.Route(load(t, fsys), today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(apply(fsys, ops)["teams/backend/go.md"].Data)
+	want := "---\ntier: recommended\ndecided: 2026-12-10\n---\n\n# Go\n\nIntro.\n\n" +
+		"## Errors\n- BE8. Wrap with care.\n\n" +
+		"## Notes\n\nSources: Go wiki.\n"
+	if got != want {
+		t.Errorf("after retiring BE5, BE6, BE9 and BE7:\n%s\nwant:\n%s", got, want)
+	}
+}
