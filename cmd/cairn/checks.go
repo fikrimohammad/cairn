@@ -17,8 +17,8 @@ import (
 // runChecks is `cairn checks plan|report` (rule-checks.md): which tools apply to a checkout, and the report of their
 // findings on the lines a pull request changed.
 func runChecks(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || (args[0] != "plan" && args[0] != "report") {
-		sayf(stderr, "usage: cairn checks plan [--root dir] | cairn checks report --base <ref> --findings <file> [...]\n")
+	if len(args) == 0 || (args[0] != "plan" && args[0] != "report" && args[0] != "own") {
+		sayf(stderr, "usage: cairn checks plan [--root dir] | own --base <ref> [--pr-body-file f] | report --base <ref> --findings <file> [...]\n")
 		return 2
 	}
 	fs := flag.NewFlagSet("checks "+args[0], flag.ContinueOnError)
@@ -27,10 +27,14 @@ func runChecks(args []string, stdout, stderr io.Writer) int {
 	base := fs.String("base", "", "report: the PR's base commit")
 	full := fs.Bool("full", false, "report: keep findings on every line, not only changed ones")
 	mode := fs.String("mode", checks.ModeReport, "report: report (never fails) or block")
+	prBody := fs.String("pr-body-file", "", "own: a file holding the PR description")
 	var files multiFlag
 	fs.Var(&files, "findings", "report: a findings file (JSON lines); repeatable")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
+	}
+	if args[0] == "own" {
+		return runOwnChecks(*root, *base, *prBody, stdout, stderr)
 	}
 	if args[0] == "plan" {
 		p, err := checks.PlanFor(os.DirFS(*root))
@@ -109,4 +113,61 @@ func (m *multiFlag) String() string { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error {
 	*m = append(*m, v)
 	return nil
+}
+
+// runOwnChecks runs cairn's own checks and writes their findings as JSON lines.
+func runOwnChecks(root, base, prBody string, stdout, stderr io.Writer) int {
+	if base == "" {
+		sayf(stderr, "cairn checks own: --base is required\n")
+		return 2
+	}
+	fsys := os.DirFS(root)
+	p, err := checks.PlanFor(fsys)
+	if err != nil {
+		sayf(stderr, "cairn checks own: %v\n", err)
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	gitOut := func(args ...string) (string, error) {
+		out, err := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...).Output()
+		return string(out), err
+	}
+	var all []checks.Finding
+	found, err := checks.ContactInLogs(fsys, p.GoFiles)
+	if err != nil {
+		sayf(stderr, "cairn checks own: %v\n", err)
+		return 2
+	}
+	all = append(all, found...)
+	if found, err = checks.Bash32(fsys, p.Scripts); err != nil {
+		sayf(stderr, "cairn checks own: %v\n", err)
+		return 2
+	}
+	all = append(all, found...)
+	ns, err := gitOut("diff", "--name-status", "-M", base+"...HEAD")
+	if err != nil {
+		sayf(stderr, "cairn checks own: git diff: %v\n", err)
+		return 2
+	}
+	all = append(all, checks.MigrationsImmutable(ns)...)
+	numstat, err := gitOut("diff", "--numstat", "-M", base+"...HEAD")
+	if err != nil {
+		sayf(stderr, "cairn checks own: git diff: %v\n", err)
+		return 2
+	}
+	all = append(all, checks.PRSize(numstat)...)
+	if prBody != "" {
+		body, err := os.ReadFile(prBody)
+		if err != nil {
+			sayf(stderr, "cairn checks own: %v\n", err)
+			return 2
+		}
+		all = append(all, checks.PRDescription(string(body))...)
+	}
+	if err := checks.WriteFindings(stdout, all); err != nil {
+		sayf(stderr, "cairn checks own: %v\n", err)
+		return 2
+	}
+	return 0
 }
