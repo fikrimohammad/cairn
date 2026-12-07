@@ -57,15 +57,25 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	root := fs.String("root", ".", "repo root")
 	requireDecided := fs.Bool("require-decided", false, "also fail on pending proposals (V12; for PRs labelled proposals)")
+	autoBase := fs.String("auto-base", "", "the PR's base checkout: add V15 for a PR labelled auto")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	opts := validate.Options{RequireDecided: *requireDecided}
+	if *autoBase != "" {
+		base, err := knowledge.LoadTree(os.DirFS(*autoBase))
+		if err != nil {
+			sayf(stderr, "cairn validate: --auto-base: %v\n", err)
+			return 2
+		}
+		opts.AutoBase = base
 	}
 	tree, err := knowledge.LoadTree(os.DirFS(*root))
 	if err != nil {
 		sayf(stderr, "cairn validate: %v\n", err)
 		return 2
 	}
-	findings := validate.RunWith(tree, validate.Options{RequireDecided: *requireDecided})
+	findings := validate.RunWith(tree, opts)
 	for _, f := range findings {
 		sayf(stdout, "%s\n", f)
 	}

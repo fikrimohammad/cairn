@@ -50,6 +50,8 @@ type Front struct {
 	ConflictsWith []string `yaml:"conflicts_with"`
 	Risk          string   `yaml:"risk"`
 	RiskReasons   []string `yaml:"risk_reasons"`
+	Type          string   `yaml:"type"`   // the summarizer's classification (promotion); V15 gates on it
+	Topics        []string `yaml:"topics"` // security, money, privacy: the risk topics the summarizer found
 
 	Raw map[string]any `yaml:"-"`
 }

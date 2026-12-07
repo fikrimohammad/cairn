@@ -16,6 +16,11 @@ on:
         required: false
         type: boolean
         default: false
+      auto:
+        description: add V15 against the PR's base (for PRs labelled auto, which the bot merges unreviewed)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,11 +37,18 @@ jobs:
           repository: fikrimohammad/cairn
           ref: ${{ inputs.cairn-ref }}
           path: cairn
+      - if: inputs.auto
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
       - name: validate the knowledge tree
         working-directory: cairn
         env:
           REQUIRE_DECIDED: ${{ inputs.require-decided }}
+          AUTO: ${{ inputs.auto }}
         run: |
-          flags=""
-          if [ "$REQUIRE_DECIDED" = true ]; then flags="--require-decided"; fi
-          go run ./cmd/cairn validate --root ../knowledge $flags
+          flags=()
+          if [ "$REQUIRE_DECIDED" = true ]; then flags+=(--require-decided); fi
+          if [ "$AUTO" = true ]; then flags+=(--auto-base ../base); fi
+          go run ./cmd/cairn validate --root ../knowledge "${flags[@]}"

@@ -29,6 +29,8 @@ var checks = []Check{frontMatter, ruleIDs, precedenceRules, allowedPaths}
 type Options struct {
 	// RequireDecided adds V12: no proposal may be pending. validate.yml sets it on PRs labelled "proposals".
 	RequireDecided bool
+	// AutoBase adds V15 for a PR labelled "auto": the tree as it was on the PR's base, to compare against.
+	AutoBase *knowledge.Tree
 }
 
 // Run returns every finding, sorted by check, then location.
@@ -42,6 +44,9 @@ func RunWith(t *knowledge.Tree, o Options) []Finding {
 	}
 	if o.RequireDecided {
 		out = append(out, undecided(t)...)
+	}
+	if o.AutoBase != nil {
+		out = append(out, auto(t, o.AutoBase)...)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if a, b := checkNum(out[i].Check), checkNum(out[j].Check); a != b {
