@@ -1,4 +1,4 @@
-# golangci-lint configuration (v2 schema), the same rules as github.com/fikrimohammad/go-servicekit/.golangci.yml.
+# golangci-lint configuration (v2 schema) for cairn itself.
 # Pinned at v2.15.0 and run without a third-party Action:
 #   cd tools && go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
 # It picks this file up from the repo root.
@@ -154,7 +154,7 @@ linters:
       enable: [identical]
 
     ireturn:
-      allow: [anon, error, empty, stdlib, generic, go.opentelemetry.io/otel/, github.com/fikrimohammad/cairn/]
+      allow: [anon, error, empty, stdlib, generic, github.com/fikrimohammad/cairn/]
 
     perfsprint:
       errorf: false # Go 1.26 eliminated the allocation penalty on unformatted fmt.Errorf.
