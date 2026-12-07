@@ -157,7 +157,7 @@ func (r *router) replace(p Proposal, retire bool) error {
 	lines := strings.Split(src, "\n")
 	start, n := rule.Line-1, 1+strings.Count(rule.Text, "\n")
 	if retire {
-		lines = slices.Delete(lines, start, start+n)
+		lines = dropEmptySection(slices.Delete(lines, start, start+n), start)
 	} else {
 		lines = slices.Replace(lines, start, start+n, strings.Split(p.Bullet, "\n")...)
 	}
@@ -315,6 +315,31 @@ func setFront(content, key, value string) string {
 }
 
 // flatten joins a bullet's lines into one line without its "- " marker.
+// dropEmptySection removes the section heading (## or deeper) above line at when its section has nothing left but blank
+// lines: retiring a section's last rule never leaves an empty heading behind.
+func dropEmptySection(lines []string, at int) []string {
+	h := min(at, len(lines)) - 1
+	for h >= 0 && !strings.HasPrefix(lines[h], "#") {
+		h--
+	}
+	if h < 0 || !strings.HasPrefix(lines[h], "##") {
+		return lines
+	}
+	end := h + 1
+	for ; end < len(lines) && !strings.HasPrefix(lines[end], "#"); end++ {
+		if strings.TrimSpace(lines[end]) != "" {
+			return lines
+		}
+	}
+	if end == len(lines) { // the last section: keep the file's final newline
+		for h > 0 && strings.TrimSpace(lines[h-1]) == "" {
+			h--
+		}
+		return append(lines[:h], "")
+	}
+	return slices.Delete(lines, h, end)
+}
+
 func flatten(bullet string) string {
 	return strings.TrimPrefix(strings.Join(strings.Fields(bullet), " "), "- ")
 }
