@@ -362,3 +362,23 @@ func tarGz(t *testing.T, files map[string][]byte) []byte {
 	}
 	return buf.Bytes()
 }
+
+func TestLatestTree(t *testing.T) {
+	e := newEnv(t)
+	e.gh.Publish("v2026.12.04", bundle(t, tree(), "v2026.12.04"))
+	tr, tag, err := e.s.LatestTree(t.Context())
+	if err != nil || tag != "v2026.12.04" {
+		t.Fatalf("LatestTree() = %v, %v", tag, err)
+	}
+	pf, ok := tr.ProjectFile("api")
+	if !ok || !slices.Equal(pf.Front.Repos, []string{"owner/api"}) || !slices.Equal(tr.Projects(), []string{"api", "web"}) {
+		t.Errorf("projects = %v, api repos = %v (%v)", tr.Projects(), pf.Front.Repos, ok)
+	}
+	if len(writes(e.hs.Calls())) != 0 {
+		t.Errorf("LatestTree wrote to Hindsight: %v", writes(e.hs.Calls()))
+	}
+	e.gh.Publish("v2026.12.05", map[string][]byte{"bundle-v2026.12.05.tar.gz": []byte("x"), "bundle-v2026.12.05.tar.gz.sha256": []byte("bad")})
+	if _, _, err := e.s.LatestTree(t.Context()); err == nil {
+		t.Error("a bundle failing its checksum was accepted")
+	}
+}

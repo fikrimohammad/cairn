@@ -1,5 +1,5 @@
 // Package hindsight is a small client for the Hindsight REST endpoints cairn uses: knowledge banks and their
-// documents, and memory banks' MCP server instructions. It never logs, and its errors never carry request headers
+// documents, memory banks' MCP server instructions, and (for promotion) mental models, retain and pending work. It never logs, and its errors never carry request headers
 // or the API key.
 package hindsight
 
@@ -162,6 +162,82 @@ func (c *Client) DeleteBank(ctx context.Context, bank string) error {
 	return c.do(ctx, "delete bank", http.MethodDelete, "/v1/default/banks/"+url.PathEscape(bank), nil, nil)
 }
 
+// MentalModel is a memory bank's mental model: a reflect over the bank's memories, limited to Tags when set.
+type MentalModel struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	SourceQuery string   `json:"source_query"`
+	Tags        []string `json:"tags,omitempty"`
+	Content     string   `json:"content,omitempty"`
+}
+
+// MentalModel returns a bank's mental model; ok is false when it doesn't exist.
+func (c *Client) MentalModel(ctx context.Context, bank, id string) (m MentalModel, ok bool, err error) {
+	err = c.do(ctx, "get mental model", http.MethodGet, mentalModels(bank)+"/"+url.PathEscape(id), nil, &m)
+	if IsNotFound(err) {
+		return MentalModel{}, false, nil
+	}
+	return m, err == nil, err
+}
+
+// CreateMentalModel starts building a mental model and returns the operation that builds it.
+func (c *Client) CreateMentalModel(ctx context.Context, bank string, m MentalModel) (operation string, err error) {
+	var r struct {
+		Operation string `json:"operation_id"`
+	}
+	m.Content = ""
+	err = c.do(ctx, "create mental model", http.MethodPost, mentalModels(bank), m, &r)
+	return r.Operation, err
+}
+
+// RefreshMentalModel starts re-running a mental model's query and returns the operation that runs it.
+func (c *Client) RefreshMentalModel(ctx context.Context, bank, id string) (operation string, err error) {
+	var r struct {
+		Operation string `json:"operation_id"`
+	}
+	err = c.do(ctx, "refresh mental model", http.MethodPost, mentalModels(bank)+"/"+url.PathEscape(id)+"/refresh", nil, &r)
+	return r.Operation, err
+}
+
+// Operation returns an async operation's status (pending, processing, completed, failed or cancelled) and its
+// error message, if any.
+func (c *Client) Operation(ctx context.Context, bank, id string) (status, message string, err error) {
+	var r struct {
+		Status  string  `json:"status"`
+		Message *string `json:"error_message"`
+	}
+	err = c.do(ctx, "get operation", http.MethodGet, "/v1/default/banks/"+url.PathEscape(bank)+"/operations/"+url.PathEscape(id), nil, &r)
+	if r.Message != nil {
+		message = *r.Message
+	}
+	return r.Status, message, err
+}
+
+// Memory is one item to retain into a memory bank. A DocumentID already in the bank is replaced.
+type Memory struct {
+	Content    string    `json:"content"`
+	Context    string    `json:"context"`
+	DocumentID string    `json:"document_id"`
+	Tags       []string  `json:"tags"`
+	Timestamp  time.Time `json:"timestamp"`
+}
+
+// Retain stores memories synchronously: it returns once they are extracted (consolidation may still be pending).
+func (c *Client) Retain(ctx context.Context, bank string, items []Memory) error {
+	return c.do(ctx, "retain", http.MethodPost, "/v1/default/banks/"+url.PathEscape(bank)+"/memories",
+		map[string]any{"items": items, "async": false}, nil)
+}
+
+// Pending returns how many operations and consolidations a memory bank still has to run.
+func (c *Client) Pending(ctx context.Context, bank string) (int, error) {
+	var r struct {
+		Operations    int `json:"pending_operations"`
+		Consolidation int `json:"pending_consolidation"`
+	}
+	err := c.do(ctx, "get bank stats", http.MethodGet, "/v1/default/banks/"+url.PathEscape(bank)+"/stats", nil, &r)
+	return r.Operations + r.Consolidation, err
+}
+
 // listIDs pages through a bank listing ({"banks": [{"bank_id": ...}], "total": n}).
 func (c *Client) listIDs(ctx context.Context, op, path string, limit int) ([]string, error) {
 	var out []string
@@ -219,6 +295,10 @@ func (c *Client) do(ctx context.Context, op, method, path string, in, out any) e
 		return fmt.Errorf("hindsight %s: decode: %w", op, err)
 	}
 	return nil
+}
+
+func mentalModels(bank string) string {
+	return "/v1/default/banks/" + url.PathEscape(bank) + "/mental-models"
 }
 
 // redact keeps the key out of transport errors (a URL never carries it, but be certain).
