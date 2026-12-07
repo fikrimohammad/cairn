@@ -26,7 +26,7 @@ var squawkRules = map[string]string{
 // ParseGolangci reads golangci-lint's JSON (`--output.json.path=stdout`, the first line). Run it with
 // `--path-mode abs`: v2 otherwise reports paths relative to the config file. root is the repo's absolute path; a
 // relative path is taken as relative to dir, the module's path in the repo. Every linter in the shared config enforces
-// BE7. The JSON also carries each finding's source line, which is never copied into a finding.
+// BE7. A typecheck issue becomes a TOOL finding without a line, so it is always shown. The JSON also carries each finding's source line, which is never copied into a finding.
 func ParseGolangci(out, dir, root string) ([]Finding, error) {
 	line, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
 	if line == "" {
@@ -50,6 +50,11 @@ func ParseGolangci(out, dir, root string) ([]Finding, error) {
 		file := path.Join(dir, i.Pos.Filename)
 		if path.IsAbs(i.Pos.Filename) {
 			file = strings.TrimPrefix(i.Pos.Filename, strings.TrimSuffix(root, "/")+"/")
+		}
+		if i.FromLinter == "typecheck" { // the package doesn't load: golangci-lint then drops every other finding in the module
+			out2 = append(out2, Finding{Tool: Golangci, Rule: "TOOL", File: file, Message: fmt.Sprintf(
+				"line %d doesn't type-check, so golangci-lint reported nothing else in this module: %s", i.Pos.Line, strings.TrimSpace(i.Text))})
+			continue
 		}
 		out2 = append(out2, Finding{Tool: Golangci, Rule: "BE7", File: file, Line: i.Pos.Line,
 			Message: "[" + i.FromLinter + "] " + i.Text})

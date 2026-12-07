@@ -50,6 +50,13 @@ jobs:
           ref: e527399a5a25ce87183c1d1bd9efe5c63834037a
           path: servicekit
           persist-credentials: false
+      # Go's module and build caches, keyed on the product repo's go.sum files: warm after a PR's first run.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cairn/go.mod
+          cache-dependency-path: |
+            repo/**/go.sum
+            cairn/go.sum
       - name: build cairn
         working-directory: cairn
         run: go build -o "$RUNNER_TEMP/cairn" ./cmd/cairn
