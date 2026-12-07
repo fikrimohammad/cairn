@@ -27,7 +27,6 @@ commands:
   route     move decided proposals where their decision puts them; --dry-run prints only
   command   apply the slash commands in a PR comment (--author, --body-file) and print the replies
   bot       bot check|token|comment --repo owner/name: act as the cairn bot App
-  checks    checks plan | checks report: run a product repo's rule checks (rule-checks.md)
   version   print the version
   help      print this help
 `
@@ -41,7 +40,6 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"route":    runRoute,
 	"bot":      runBot,
 	"command":  runCommand,
-	"checks":   runChecks,
 	"version": func(_ []string, stdout, _ io.Writer) int {
 		sayf(stdout, "%s\n", version)
 		return 0
