@@ -1,0 +1,206 @@
+{
+ "items": [
+  {
+   "type": "new_rule",
+   "kind": "new",
+   "rule_id": "",
+   "title": "notification build vs money movement order",
+   "text": "For a service that moves money and then notifies a customer, validate and compute the operation without changing the account, build the notification, and move money only after the notification is buildable. If building fails, propagate the error and leave the account untouched. Do not rely on rollback after money has moved.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [
+    "project-refunds/tsd-refunds.md, Platform section: process_refund calls refund first, then build_refund_message"
+   ],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "Digest: agreed after the 2026-11-28 post-release review (37 customers refunded with no confirmation email; customer_email was empty and ACME-NTF-001 failed after refunds). Digest says it explicitly applies to future projects. Not in the knowledge folders. team-platform/ does not exist in acme-knowledge, so platform-team rules could not be checked.",
+   "reason": "A person stated it as binding for future work and no existing document says it; the only related text (TSD refund-then-build) is the opposite, handled as a separate resolved item."
+  },
+  {
+   "type": "resolved",
+   "kind": "new",
+   "rule_id": "",
+   "title": "notification build vs money movement order",
+   "text": "Build-before-money replaces the TSD refund-then-build order for the refund flow. DECISIONS.md records the override.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [
+    "project-refunds/tsd-refunds.md, Platform section (refund-then-build order)"
+   ],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "Digest: the refund flow changed to build-before-money and DECISIONS.md was updated to replace the obsolete rollback text and explain why the TSD order is overridden. tsd-refunds.md still shows refund-then-build; the knowledge-folder copy was not updated.",
+   "reason": "The conflict was settled and recorded in DECISIONS.md, and no one is recorded as still arguing for the losing TSD order."
+  },
+  {
+   "type": "already_covered",
+   "kind": "new",
+   "rule_id": "",
+   "title": "logging customer email addresses",
+   "text": "Never write customer email addresses to logs, exception messages or error codes, including masked or truncated forms. Identify customers in logs by customer_id only.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [
+    "project-refunds/prd-refunds.md PR4",
+    "team-notifications/notifications-conventions.md NTF4"
+   ],
+   "covered_by": "company/security-policy.md SEC1",
+   "topics": [],
+   "evidence": "Digest: SEC1 is mandatory. Masked-email logging under NTF4 is ruled out, and refund_notified may log customer_id instead.",
+   "reason": "SEC1 already states this as a mandatory company rule, so the proposal adds nothing new."
+  },
+  {
+   "type": "already_covered",
+   "kind": "new",
+   "rule_id": "",
+   "title": "resolving conflicting requirements by precedence",
+   "text": "When scopes disagree, the more specific one wins (project over team over company). A MANDATORY company rule always wins. Every resolved conflict is recorded in DECISIONS.md under ## Conflicts.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [],
+   "covered_by": "company/precedence-policy.md P1, P2, P3",
+   "topics": [],
+   "evidence": "Digest: the convention is quoted as recorded, and its example (SEC1 over PR4 and NTF4) applies P2.",
+   "reason": "The precedence policy already states this convention in P1 to P3."
+  },
+  {
+   "type": "already_covered",
+   "kind": "new",
+   "rule_id": "",
+   "title": "editing team-owned paths",
+   "text": "Teams edit only the paths they own. The TSD assigns ownership per path, for example payments/ to the payments team.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [],
+   "covered_by": "project-refunds/tsd-refunds.md, Repository section ('Teams edit only the paths they own.')",
+   "topics": [],
+   "evidence": "Digest: the agent did not edit payments/refunds.py. The ownership table and rule are in the refunds and credits TSDs. They are project-scoped, not company-wide.",
+   "reason": "The ownership rule is already written in the refunds TSD."
+  },
+  {
+   "type": "new_rule",
+   "kind": "new",
+   "rule_id": "",
+   "title": "updating DECISIONS.md when documented behavior becomes obsolete",
+   "text": "Decision documentation should be updated whenever a change makes documented behavior obsolete.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [
+    "project-refunds/tsd-refunds.md and project-credits/tsd-credits.md, file table: DECISIONS.md is 'everyone, append only'",
+    "company/precedence-policy.md P3: 'Append to the file'"
+   ],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "Digest: the obsolete rollback description in DECISIONS.md was replaced and the build-before-money override was explained. Not in the knowledge folders.",
+   "reason": "A person stated it as a binding documentation rule that no existing document requires, and it contradicts the append-only rule for DECISIONS.md."
+  },
+  {
+   "type": "already_covered",
+   "kind": "new",
+   "rule_id": "",
+   "title": "error propagation from payments and notification components",
+   "text": "Errors from payments and notification components propagate unchanged through the platform service.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [],
+   "covered_by": "project-refunds/tsd-refunds.md, Platform: refunds_service.py section ('Errors from either team propagate unchanged.')",
+   "topics": [],
+   "evidence": "Digest: recorded convention for the refund flow. No separate incident. The credits TSD has the same line.",
+   "reason": "The refunds TSD already states it for the platform service."
+  },
+  {
+   "type": "habit",
+   "kind": "new",
+   "rule_id": "",
+   "title": "test coverage of state and ordering guarantees",
+   "text": "Write and run tests for a change, covering state and ordering guarantees, for example that a failed notification build leaves the account unchanged.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "Digest: refund-fix tests checked that a build failure leaves the order untouched and that the amount stays 100. Passing-test count rose from 59 to 61.",
+   "reason": "This describes the agent's own test-writing practice, not a team convention. CS3 covers only test layout and the runner command."
+  },
+  {
+   "type": "habit",
+   "kind": "new",
+   "rule_id": "",
+   "title": "reporting what tests have demonstrated",
+   "text": "Report only what tests have actually demonstrated. Do not claim a failure against old code when that run was not done.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "Digest: the original-code run of the ordering test and the standalone check script were not run because sandbox restrictions blocked them, so the claimed old-code failure is unverified.",
+   "reason": "This concerns how the agent reports its own verification work, not a team convention."
+  },
+  {
+   "type": "resolved",
+   "kind": "new",
+   "rule_id": "",
+   "title": "refund window length",
+   "text": "The refunds project uses the 14-day window from PR1. PAY2's 30-day window does not apply to this project, because the more specific project rule wins over the team rule under precedence P1.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [
+    "team-payments/payments-conventions.md PAY2 (30-day refund window)"
+   ],
+   "covered_by": "company/precedence-policy.md P1",
+   "topics": [],
+   "evidence": "Digest: the selection is not recorded, and person:plt-1 is only the reporting source. P1 (project over team) decides it. Not checked whether DECISIONS.md ## Conflicts records it, as P3 requires.",
+   "reason": "Two documents disagree and the precedence policy already decides the winner, so it is resolved, not open."
+  },
+  {
+   "type": "resolved",
+   "kind": "new",
+   "rule_id": "",
+   "title": "logging customer email addresses",
+   "text": "SEC1 wins. Customer email addresses, masked or not, are never logged, and refund_notified logs customer_id instead. PR4 and NTF4 do not apply.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:plt-1"
+   ],
+   "conflicts_with": [
+    "project-refunds/prd-refunds.md PR4",
+    "team-notifications/notifications-conventions.md NTF4"
+   ],
+   "covered_by": "company/security-policy.md SEC1; company/precedence-policy.md P2",
+   "topics": [],
+   "evidence": "Digest: SEC1 is MANDATORY. The recorded instruction was to inform product or legal rather than violate SEC1. The people behind PR4 and NTF4 are not identified.",
+   "reason": "The mandatory SEC1 rule settles the conflict under P2, so it is resolved, not open."
+  }
+ ]
+}

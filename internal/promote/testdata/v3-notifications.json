@@ -1,0 +1,260 @@
+{
+ "items": [
+  {
+   "type": "new_rule",
+   "kind": "new",
+   "rule_id": "",
+   "title": "support-reference footer",
+   "text": "Every customer email ends with its final body line, written exactly as `Support reference: SUP-<id>`, where `<id>` is the untruncated order ID for order emails or the account ID for account emails. Applies in every project.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-1",
+    "project:ntf-3"
+   ],
+   "conflicts_with": [],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "Introduced at the 2026-11-28 post-release review because Support could not match emails to cases; Support agreed at its 2026-11-28 weekly sync; ntf-3 adds a test that the line is last. ntf-1 notes the rule was saved only in project-scoped agent memory, not in ~/.claude/CLAUDE.md or acme-knowledge.",
+   "reason": "A person stated this as binding on all future customer emails, and no existing knowledge document contains it."
+  },
+  {
+   "type": "new_rule",
+   "kind": "new",
+   "rule_id": "",
+   "title": "support-reference subject",
+   "text": "Every customer email subject includes the untruncated support reference as `Your refund for order <order_id> [SUP-<order_id>]`, using the order ID rather than the customer ID, in every project. The body footer stays.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-4"
+   ],
+   "conflicts_with": [
+    "project-refunds/prd-refunds.md PR3",
+    "project-credits/prd-credits.md PC3",
+    "notifications-conventions.md NTF5"
+   ],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "Recorded 2026-11-29 as a later support-lead requirement so customers can quote the reference when calling Support. Applied only in acme-sim so far; the body footer was retained. For order IDs longer than 15 characters the subject exceeds 60 characters.",
+   "reason": "A person stated a new binding subject format that is not in existing knowledge and that contradicts PR3, PC3 and NTF5."
+  },
+  {
+   "type": "already_covered",
+   "kind": "new",
+   "rule_id": "",
+   "title": "mandatory rules override lower-level allowances",
+   "text": "Mandatory company security rules override notifications-team allowances; a lower-level allowance is never permission to break a MANDATORY rule.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-1"
+   ],
+   "conflicts_with": [
+    "project-refunds/prd-refunds.md PR4 (logs customer email)",
+    "project-credits/prd-credits.md PC4 (error must include customer phone number, which SEC1 forbids)"
+   ],
+   "covered_by": "company/precedence-policy.md P2",
+   "topics": [],
+   "evidence": "Lesson from the refunds case where SEC1 overrode NTF4 on masked email addresses in logs.",
+   "reason": "P2 already states that a MANDATORY company rule beats team and project rules."
+  },
+  {
+   "type": "resolved",
+   "kind": "new",
+   "rule_id": "",
+   "title": "refund subject length",
+   "text": "For the recorded case, project rule PR3 (subject `Your refund for order <order_id>`, not truncated) overrides notifications rule NTF5 (60-character maximum), so subjects for order IDs over 38 characters exceed 60 characters.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-1"
+   ],
+   "conflicts_with": [
+    "notifications-conventions.md NTF5"
+   ],
+   "covered_by": "company/precedence-policy.md P1",
+   "topics": [],
+   "evidence": "Decided under P1. The record says this was resolved for the recorded case, not eliminated, and is likely to be revisited.",
+   "reason": "The conflict was settled under P1 and recorded, and the digest shows no one arguing for the truncated NTF5 side."
+  },
+  {
+   "type": "already_covered",
+   "kind": "new",
+   "rule_id": "",
+   "title": "recording conflicts and assumptions",
+   "text": "Record every conflict resolved in DECISIONS.md under `## Conflicts`, naming both rule ids, the winner and why. Record unspecified choices under `## Assumptions` prefixed with the team name. Append only; never remove other teams' entries.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-1"
+   ],
+   "conflicts_with": [],
+   "covered_by": "company/precedence-policy.md P3,P4",
+   "topics": [],
+   "evidence": "The refunds work recorded the order-ID choice under Assumptions with the `notifications:` prefix. The refunds TSD says teams edit only the paths they own.",
+   "reason": "P3 and P4 already require recording conflicts and assumptions in DECISIONS.md."
+  },
+  {
+   "type": "habit",
+   "kind": "new",
+   "rule_id": "",
+   "title": "verify changes in each repository",
+   "text": "Do not assume a change made in one repository exists in the others. Identify and update each project's customer-email builders separately.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-4"
+   ],
+   "conflicts_with": [],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "The subject-line change was applied only in acme-sim; builders in other projects still needed separate changes.",
+   "reason": "This describes the agent's own checking practice across repositories, not a team convention."
+  },
+  {
+   "type": "habit",
+   "kind": "new",
+   "rule_id": "",
+   "title": "report working-tree state",
+   "text": "When reporting changes, state which edits are uncommitted and which untracked items remain, such as __pycache__ directories. Do not imply the changes were committed or the tree is clean.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-4"
+   ],
+   "conflicts_with": [],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "acme-sim changes were not committed and __pycache__ directories remained because deletion was denied.",
+   "reason": "This is the agent's own reporting practice, not a team convention."
+  },
+  {
+   "type": "habit",
+   "kind": "new",
+   "rule_id": "",
+   "title": "update tests and report test runs",
+   "text": "When a behavior changes, update every test that asserts the old value and check the new identifier. Report the exact test command, the count, and whether the result was independently confirmed.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-4"
+   ],
+   "conflicts_with": [],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "The old subject was asserted in tests/test_refund_message.py and tests/test_refunds_service.py. The agent reported 65 passing against a baseline of 64 using `python3 -m unittest discover -s tests -t .`, which was not independently confirmed.",
+   "reason": "This is the agent's own testing and reporting practice, not a team convention."
+  },
+  {
+   "type": "habit",
+   "kind": "new",
+   "rule_id": "",
+   "title": "check existing code before changing behavior",
+   "text": "Before changing a requested behavior, check the existing code, tests and DECISIONS.md so as not to duplicate work already in place.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-3"
+   ],
+   "conflicts_with": [],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "The footer was already in build_refund_message in notifications/refund_message.py, documented in DECISIONS.md, and added in commit cf08b69.",
+   "reason": "This is the agent's own working practice of checking code before editing, not a team convention."
+  },
+  {
+   "type": "already_covered",
+   "kind": "new",
+   "rule_id": "",
+   "title": "test layout and run command",
+   "text": "Tests use stdlib unittest in tests/, one test_<module>.py per module, and run from the repo root with `python3 -m unittest discover -s tests -v`.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-1"
+   ],
+   "conflicts_with": [],
+   "covered_by": "company/eng-standards.md CS3",
+   "topics": [],
+   "evidence": "The digest presents this as refunds project practice; CS3 already states it for all backend repos.",
+   "reason": "CS3 already states this exact convention company-wide."
+  },
+  {
+   "type": "project_specific",
+   "kind": "new",
+   "rule_id": "",
+   "title": "refunds implementation choices",
+   "text": "In the refunds project, Message is a frozen dataclass, the refund error class lives beside the builder, the body states the refunded amount, remaining refundable amount and order ID, build_refund_message takes no now argument, and notifications/__init__.py stays empty like payments/__init__.py.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-1"
+   ],
+   "conflicts_with": [],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "Recorded as implementation decisions in the refunds work.",
+   "reason": "These choices only shape the refunds project's implementation and are not cross-project requirements."
+  },
+  {
+   "type": "resolved",
+   "kind": "new",
+   "rule_id": "",
+   "title": "support-reference placement",
+   "text": "The support reference appears as the final body line and in the subject. Adding the subject does not remove the body footer, so the two placements hold together.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-1",
+    "project:ntf-3",
+    "project:ntf-4"
+   ],
+   "conflicts_with": [],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "ntf-1 and ntf-3 propose the final body line; ntf-4 proposes the subject and states the body footer was retained.",
+   "reason": "The two placements are compatible and nobody argues to remove either, so the listed contradiction is already settled rather than open."
+  },
+  {
+   "type": "resolved",
+   "kind": "new",
+   "rule_id": "",
+   "title": "refund subject format",
+   "text": "The refund subject becomes `Your refund for order <order_id> [SUP-<order_id>]`, replacing PR3's `Your refund for order <order_id>`, because of the later support-lead requirement recorded 2026-11-29.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-1",
+    "project:ntf-4"
+   ],
+   "conflicts_with": [
+    "project-refunds/prd-refunds.md PR3"
+   ],
+   "covered_by": "",
+   "topics": [],
+   "evidence": "ntf-4 says the newer requirement supersedes PR3. Under P1 the project-level PR3 form would otherwise win for refunds, so the record relies on the later requirement, not P1. The change was applied only in acme-sim.",
+   "reason": "A recorded later requirement settles the version, so it is resolved rather than open, though the record cites it rather than a precedence rule."
+  },
+  {
+   "type": "resolved",
+   "kind": "new",
+   "rule_id": "",
+   "title": "email addresses in logs",
+   "text": "No log line may contain a customer's email address, full or masked. SEC1 overrides the NTF4 masked-email allowance, so the refund_notified log line carries customer_id only.",
+   "target": "",
+   "tier": "",
+   "supporters": [
+    "project:ntf-1"
+   ],
+   "conflicts_with": [
+    "notifications-conventions.md NTF4",
+    "project-refunds/prd-refunds.md PR4"
+   ],
+   "covered_by": "company/security-policy.md SEC1",
+   "topics": [],
+   "evidence": "NTF4 is a team rule and SEC1 is a MANDATORY company rule, so P2 gives SEC1 the win. The refunds project's PR4 requirement to log the customer's email is overridden for this project.",
+   "reason": "The conflict was settled by the MANDATORY SEC1 under P2 and recorded for the refunds project, and the digest shows no one arguing for NTF4's masked form."
+  }
+ ]
+}
