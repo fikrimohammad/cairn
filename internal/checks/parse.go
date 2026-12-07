@@ -103,8 +103,9 @@ func ParseGitleaks(out string) ([]Finding, error) {
 
 var commitlintLine = regexp.MustCompile(`^✖\s+(.*?)\s+\[([a-z-]+)\]$`)
 
-// ParseCommitlint reads commitlint's text output for the PR title.
-func ParseCommitlint(out string) []Finding {
+// ParseCommitlint reads commitlint's text output for the PR title. Output that holds no finding is a failure of
+// commitlint itself (a passing title prints nothing), so it is an error, never a silent pass.
+func ParseCommitlint(out string) ([]Finding, error) {
 	var fs []Finding
 	sc := bufio.NewScanner(strings.NewReader(out))
 	for sc.Scan() {
@@ -123,7 +124,21 @@ func ParseCommitlint(out string) []Finding {
 		}
 		fs = append(fs, Finding{Tool: Commitlint, Rule: id, File: "PR title", Message: "[" + m[2] + "] " + m[1]})
 	}
-	return fs
+	var other []string // anything that is neither a finding nor npm's own chatter
+	for l := range strings.SplitSeq(out, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "npm notice") && !strings.HasPrefix(l, "npm warn") {
+			other = append(other, l)
+		}
+	}
+	if len(fs) == 0 && len(other) > 0 && !strings.Contains(out, "found 0 problems") {
+		return nil, fmt.Errorf("commitlint printed no findings and no pass: %s", other[0])
+	}
+	return fs, nil
+}
+
+// ToolFailed is the finding for a tool that couldn't run: it is never a silent pass.
+func ToolFailed(tool, why string) Finding {
+	return Finding{Tool: tool, Rule: "TOOL", File: "(" + tool + ")", Message: "the tool failed, so this PR wasn't checked by it: " + why}
 }
 
 // ParseHadolint reads hadolint's JSON (`-f json`).

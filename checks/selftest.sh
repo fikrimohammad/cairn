@@ -86,5 +86,19 @@ if ! REPO=$clean BASE=$base OUT=$work/clean-out MODE=block PR_TITLE="feat(svc): 
   echo "SELFTEST FAIL: the clean PR failed"
   fail=1
 fi
+# a tool that can't run, or code it can't build, must show up as a finding, never as a silent pass
+printf 'package svc\n\nfunc Broken( {\n' > "$clean/svc/broken.go"
+g "$clean" add -A
+g "$clean" commit -q -m "breaks the build"
+set +e
+REPO=$clean BASE=$base OUT=$work/broken-out MODE=block PR_TITLE="feat(svc): break it" PR_BODY_FILE=$work/body.md \
+  "$CHECKS/run.sh" > "$work/broken.out" 2>&1
+code=$?
+set -e
+if [ "$code" != 1 ] || ! grep -qE "^golangci-lint (TOOL|BE7) " "$work/broken.out"; then
+  cat "$work/broken.out"
+  echo "SELFTEST FAIL: code that doesn't build passed (exit $code) without a golangci-lint finding"
+  fail=1
+fi
 [ "$fail" = 0 ] && echo "SELFTEST PASS"
 exit "$fail"

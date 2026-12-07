@@ -69,14 +69,22 @@ func TestParseGitleaks(t *testing.T) {
 }
 
 func TestParseCommitlint(t *testing.T) {
-	fs := ParseCommitlint(read(t, "commitlint.txt"))
-	if got := rules(fs); got["CM1"] != 2 || got["CM2"] != 1 {
+	fs, err := ParseCommitlint(read(t, "commitlint.txt"))
+	if got := rules(fs); err != nil || got["CM1"] != 2 || got["CM2"] != 1 {
 		t.Errorf("rules = %v, want subject-empty and subject-full-stop as CM1, type-empty as CM2", got)
 	}
 	for _, f := range fs {
 		if f.File != "PR title" || f.Line != 0 {
 			t.Errorf("a PR title finding has no line: %+v", f)
 		}
+	}
+	for _, pass := range []string{"", "npm notice New major version of npm available! 10.9.0 -> 11.0.0\nnpm warn exec The following package was not found\n"} {
+		if fs, err := ParseCommitlint(pass); err != nil || len(fs) != 0 {
+			t.Errorf("a passing title (npm chatter aside) = %v, %v", fs, err)
+		}
+	}
+	if _, err := ParseCommitlint("npm error engine Unsupported engine: wanted node >=22.12.0\n"); err == nil {
+		t.Error("a commitlint crash must be an error, not a pass")
 	}
 }
 

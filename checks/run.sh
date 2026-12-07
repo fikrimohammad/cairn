@@ -23,6 +23,7 @@ GITLEAKS=zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e
 HADOLINT=hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
 SQUAWK=squawk-cli@2.74.0
 COMMITLINT=(-p @commitlint/cli@21.3.0 -p @commitlint/config-conventional@21.3.0)
+NODE=node:22.23.3-alpine@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 # commitlint 21 needs Node >= 22.12
 
 mkdir -p "$OUT"
 REPO=$(cd "$REPO" && pwd)
@@ -30,21 +31,28 @@ REPO=$(cd "$REPO" && pwd)
 has() { jq -e --arg t "$1" '.tools | index($t)' "$OUT/plan.json" >/dev/null; }
 list() { jq -r --arg k "$1" '.[$k][]?' "$OUT/plan.json"; }
 parse() { "$CAIRN" checks parse "$@"; }
+# failed <tool> <why>: record that a tool couldn't run; a TOOL finding, never a silent pass.
+failed() { jq -nc --arg t "$1" --arg w "$2" '{tool: $t, rule: "TOOL", file: "(\($t))", line: 0, message: ("the tool failed, so this PR wasn'"'"'t checked by it: " + $w)}'; }
 echo "rule checks: $(jq -r '.tools | join(", ")' "$OUT/plan.json")"
 
 # cairn's own checks (SEC2, PG19, CH2, CH10, SH2)
 "$CAIRN" checks own --root "$REPO" --base "$BASE" ${PR_BODY_FILE:+--pr-body-file "$PR_BODY_FILE"} > "$OUT/own.jsonl"
 
 # gitleaks over the PR's commits (SEC1); --redact keeps every secret out of the report
-docker run --rm -v "$REPO:/repo" -v "$OUT:/out" -w /repo "$GITLEAKS" git --log-opts="$BASE..HEAD" --redact \
-  --report-format json --report-path /out/gitleaks.json --exit-code 0 --no-banner >/dev/null 2>&1 || echo "[]" > "$OUT/gitleaks.json"
-parse gitleaks --in "$OUT/gitleaks.json" > "$OUT/gitleaks.jsonl"
+if docker run --rm -v "$REPO:/repo" -v "$OUT:/out" -w /repo "$GITLEAKS" git --log-opts="$BASE..HEAD" --redact \
+  --report-format json --report-path /out/gitleaks.json --exit-code 0 --no-banner >/dev/null 2>"$OUT/gitleaks.err"; then
+  parse gitleaks --in "$OUT/gitleaks.json" > "$OUT/gitleaks.jsonl"
+else
+  failed gitleaks "$(head -c 300 "$OUT/gitleaks.err")" > "$OUT/gitleaks.jsonl"
+fi
 
 # commitlint on the PR title (CM1–CM3, CH9)
 if [ -n "${PR_TITLE:-}" ]; then
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/commitlint.XXXXXX")
   cp "$CHECKS/commitlint.config.mjs" "$tmp/"
-  (cd "$tmp" && printf '%s\n' "$PR_TITLE" | npx --yes "${COMMITLINT[@]}" commitlint --config commitlint.config.mjs) > "$OUT/commitlint.txt" 2>&1 || true
+  printf '%s\n' "$PR_TITLE" | docker run --rm -i -v "$tmp:/w" -w /w -e NPM_CONFIG_UPDATE_NOTIFIER=false \
+    -e NPM_CONFIG_FUND=false -e NPM_CONFIG_LOGLEVEL=error "$NODE" \
+    npx --yes "${COMMITLINT[@]}" commitlint --config commitlint.config.mjs > "$OUT/commitlint.txt" 2>&1 || true
   rm -rf "$tmp"
   parse commitlint --in "$OUT/commitlint.txt" > "$OUT/commitlint.jsonl"
 fi
@@ -56,9 +64,14 @@ if has golangci-lint; then
     n=$((n + 1))
     module=$(sed -n 's/^module[[:space:]]*//p' "$REPO/$dir/go.mod" | head -1)
     sed "s#MODULE_PATH/#$module/#" "$CHECKS/go/.golangci.yml" > "$OUT/golangci-$n.yml"
+    code=0
     (cd "$REPO/$dir" && go run "$GOLANGCI" run --config "$OUT/golangci-$n.yml" --path-mode abs --output.json.path=stdout \
-      --output.text.path=/dev/null ./...) > "$OUT/golangci-$n.out" 2>/dev/null || true
-    parse golangci-lint --in "$OUT/golangci-$n.out" --dir "$dir" --root "$REPO" > "$OUT/golangci-$n.jsonl"
+      --output.text.path=/dev/null ./...) > "$OUT/golangci-$n.out" 2>"$OUT/golangci-$n.err" || code=$?
+    if [ "$code" -le 1 ]; then # 0: clean, 1: issues; anything else is golangci-lint failing
+      parse golangci-lint --in "$OUT/golangci-$n.out" --dir "$dir" --root "$REPO" > "$OUT/golangci-$n.jsonl"
+    else
+      failed golangci-lint "in $dir, exit $code: $(tail -c 300 "$OUT/golangci-$n.err")" > "$OUT/golangci-$n.jsonl"
+    fi
     rm -f "$OUT/golangci-$n.out" # it carries each finding's source line
     if [ -n "${SERVICEKIT:-}" ]; then
       (cd "$REPO/$dir" && GOWORK=off go run "$SERVICEKIT/.github/scripts/sdkcheck/sdkcheck.go" ./...) > "$OUT/sdkcheck-$n.out" 2>&1 || true

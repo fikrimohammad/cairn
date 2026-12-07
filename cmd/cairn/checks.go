@@ -186,12 +186,16 @@ func runOwnChecks(root, base, prBody string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// runParse converts one tool's output into findings (JSON lines).
+// runParse converts one tool's output into findings (JSON lines). Output it can't read becomes a TOOL finding.
 func runParse(tool, in, dir, root string, stdout, stderr io.Writer) int {
 	raw, err := os.ReadFile(in)
 	if err != nil {
-		sayf(stderr, "cairn checks parse: %v\n", err)
-		return 2
+		found := []checks.Finding{checks.ToolFailed(tool, "no output file: "+err.Error())}
+		if werr := checks.WriteFindings(stdout, found); werr != nil {
+			sayf(stderr, "cairn checks parse: %v\n", werr)
+			return 2
+		}
+		return 0
 	}
 	out := string(raw)
 	var found []checks.Finding
@@ -208,7 +212,7 @@ func runParse(tool, in, dir, root string, stdout, stderr io.Writer) int {
 	case checks.Gitleaks:
 		found, err = checks.ParseGitleaks(out)
 	case checks.Commitlint:
-		found = checks.ParseCommitlint(out)
+		found, err = checks.ParseCommitlint(out)
 	case checks.Hadolint:
 		found, err = checks.ParseHadolint(out)
 	case checks.Squawk:
@@ -217,9 +221,8 @@ func runParse(tool, in, dir, root string, stdout, stderr io.Writer) int {
 		sayf(stderr, "cairn checks parse: unknown tool %q\n", tool)
 		return 2
 	}
-	if err != nil {
-		sayf(stderr, "cairn checks parse: %v\n", err)
-		return 2
+	if err != nil { // unreadable output means the tool failed: report that, never a silent pass
+		found = []checks.Finding{checks.ToolFailed(tool, err.Error())}
 	}
 	if err := checks.WriteFindings(stdout, found); err != nil {
 		sayf(stderr, "cairn checks parse: %v\n", err)
