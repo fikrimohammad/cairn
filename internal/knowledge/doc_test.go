@@ -11,7 +11,6 @@ const companyDoc = `---
 tier: mandatory
 decided: 2026-12-04
 review_by: 2027-06-04
-check: agent
 pin: true
 ---
 
@@ -33,7 +32,7 @@ func TestParseDoc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !d.HasFront || d.Front.Tier != "mandatory" || d.Front.Check != "agent" {
+	if !d.HasFront || d.Front.Tier != "mandatory" {
 		t.Errorf("front = %+v", d.Front)
 	}
 	if d.Front.Decided != "2026-12-04" || d.Front.ReviewBy != "2027-06-04" {
@@ -55,8 +54,8 @@ func TestParseDoc(t *testing.T) {
 		t.Fatalf("rules = %+v, want KP1 and KP2 only", d.Rules)
 	}
 	kp1 := d.Rules[0]
-	if kp1.ID != "KP1" || !kp1.Valid || kp1.Line != 11 {
-		t.Errorf("KP1 = %+v, want line 11", kp1)
+	if kp1.ID != "KP1" || !kp1.Valid || kp1.Line != 10 {
+		t.Errorf("KP1 = %+v, want line 10", kp1)
 	}
 	if !strings.HasSuffix(kp1.Text, "\n  over company.") {
 		t.Errorf("KP1 lost its continuation line: %q", kp1.Text)
@@ -65,8 +64,8 @@ func TestParseDoc(t *testing.T) {
 	if kp1.Normalized() != want {
 		t.Errorf("Normalized() = %q", kp1.Normalized())
 	}
-	if d.Rules[1].ID != "KP2" || d.Rules[1].Line != 13 {
-		t.Errorf("KP2 = %+v, want line 13", d.Rules[1])
+	if d.Rules[1].ID != "KP2" || d.Rules[1].Line != 12 {
+		t.Errorf("KP2 = %+v, want line 12", d.Rules[1])
 	}
 }
 

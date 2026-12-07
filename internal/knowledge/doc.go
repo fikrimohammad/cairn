@@ -33,7 +33,6 @@ type Front struct {
 	Decided      string   `yaml:"decided"`
 	ReviewBy     string   `yaml:"review_by"`
 	Supersedes   string   `yaml:"supersedes"`
-	Check        string   `yaml:"check"`
 	Status       string   `yaml:"status"`
 	Reason       string   `yaml:"reason"`
 	Pin          *bool    `yaml:"pin"`

@@ -20,15 +20,15 @@ func bundleTree(t *testing.T) *Tree {
 	tr, err := LoadTree(fstest.MapFS{
 		"README.md": {Data: []byte("# cairn\n")},
 		"company/knowledge-precedence.md": {Data: []byte(
-			"---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\ncheck: agent\n---\n\n- KP1. Specific wins.\n- KP2. Memory is advisory.\n")},
+			"---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\n---\n\n- KP1. Specific wins.\n- KP2. Memory is advisory.\n")},
 		"company/security.md": {Data: []byte(
-			"---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\ncheck: builtin:no-secrets\n---\n\n- SEC2. No secrets in source.\n")},
+			"---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\n---\n\n- SEC2. No secrets in source.\n")},
 		"teams/platform/rules/api.md": {Data: []byte(
-			"---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\ncheck: test\n---\n\n- PLT1. Notify before moving money.\n")},
+			"---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\n---\n\n- PLT1. Notify before moving money.\n")},
 		"projects/billing-api/project.md": {Data: []byte(
 			"---\ntier: reference\ndecided: 2026-12-04\nteams: [platform]\nrepos: [owner/billing-api, owner/billing-worker]\n---\n\n# Billing API\n")},
 		"teams/web/ui.md": {Data: []byte(
-			"---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\ncheck: agent\n---\n\n- WEB1. Use the design tokens.\n")},
+			"---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\n---\n\n- WEB1. Use the design tokens.\n")},
 		"projects/storefront/project.md": {Data: []byte(
 			"---\ntier: reference\ndecided: 2026-12-04\nteams: [platform, web]\nrepos: [owner/storefront]\n---\n\n# Storefront\n")},
 		"decisions/rejected/subject-ref.md": {Data: []byte(
@@ -98,6 +98,9 @@ func TestBundle(t *testing.T) {
 	if err := json.Unmarshal(files["manifest.json"], &onDisk); err != nil || !sameManifest(onDisk, m) {
 		t.Errorf("manifest.json differs from the returned manifest (%v)", err)
 	}
+	if _, ok := files["checks.json"]; ok {
+		t.Error("the bundle still has checks.json")
+	}
 	if len(m.SHA256) != len(files)-1 {
 		t.Errorf("sha256 covers %d files, bundle has %d besides the manifest", len(m.SHA256), len(files)-1)
 	}
@@ -108,19 +111,6 @@ func TestBundle(t *testing.T) {
 		}
 	}
 
-	var checks Checks
-	if err := json.Unmarshal(files["checks.json"], &checks); err != nil {
-		t.Fatal(err)
-	}
-	wantChecks := Checks{
-		Rules: map[string]RuleCheck{"SEC2": {"builtin:no-secrets", "company"}, "PLT1": {"test", "team:platform"}},
-		Repos: map[string]RepoScope{"owner/billing-api": {[]string{"platform"}, "billing-api"},
-			"owner/billing-worker": {[]string{"platform"}, "billing-api"}, "owner/storefront": {[]string{"platform", "web"}, "storefront"}},
-	}
-	sameScope := func(a, b RepoScope) bool { return a.Project == b.Project && slices.Equal(a.Teams, b.Teams) }
-	if !maps.Equal(checks.Rules, wantChecks.Rules) || !maps.EqualFunc(checks.Repos, wantChecks.Repos, sameScope) {
-		t.Errorf("checks.json = %+v, want %+v (KP1/KP2 are check: agent, so absent)", checks, wantChecks)
-	}
 }
 
 func sameManifest(a, b Manifest) bool {

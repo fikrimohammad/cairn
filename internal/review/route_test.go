@@ -24,15 +24,15 @@ func fixture() fstest.MapFS {
 	return fstest.MapFS{
 		"README.md":                       {Data: []byte("# cairn\n")},
 		"CODEOWNERS":                      {Data: []byte("* @owner\n")},
-		"company/knowledge-precedence.md": {Data: []byte("---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\ncheck: agent\n---\n\n- KP1. Specific wins.\n- KP2. Memory is advisory.\n")},
-		"teams/backend/go.md": {Data: []byte("---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\ncheck: agent\n---\n\n# Go\n\n" +
+		"company/knowledge-precedence.md": {Data: []byte("---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\n---\n\n- KP1. Specific wins.\n- KP2. Memory is advisory.\n")},
+		"teams/backend/go.md": {Data: []byte("---\ntier: mandatory\ndecided: 2026-12-04\nreview_by: 2027-06-04\n---\n\n# Go\n\n" +
 			"- BE1. Integration tests skip without their environment variable,\n  so go test stays hermetic.\n- BE2. No fire-and-forget goroutines.\n- BE3. No in-band sentinels.\n")},
 		"teams/backend/style.md":  {Data: []byte("---\ntier: recommended\ndecided: 2026-12-04\n---\n\n# Style\n\n- BE4. Mirror test files.\n\nSources: Go wiki.\n")},
 		"projects/api/project.md": {Data: []byte("---\ntier: reference\ndecided: 2026-12-04\nteams: [backend]\nrepos: [owner/api]\n---\n\n# API\n")},
 
 		"proposals/add-style.md": proposal("kind: new\ntarget: teams/backend/style.md\nrule_id: BE9\ntier: recommended\nstatus: accepted\n",
 			"Name test helpers", "- BE9. Test helpers call t.Helper()."),
-		"proposals/add-db.md": proposal("kind: new\ntarget: teams/backend/db.md\nrule_id: BE10\ntier: mandatory\ncheck: agent\nstatus: accepted\n",
+		"proposals/add-db.md": proposal("kind: new\ntarget: teams/backend/db.md\nrule_id: BE10\ntier: mandatory\nstatus: accepted\n",
 			"Database rules", "- BE10. Every query has a deadline."),
 		"proposals/narrow-be1.md": proposal("kind: change\nrule_id: BE1\nnarrows: true\nstatus: accepted\n",
 			"Narrow BE1", "- BE1. Integration tests skip without their environment variable."),
@@ -91,10 +91,10 @@ func TestRouteEveryRow(t *testing.T) {
 	if want := "---\ntier: recommended\ndecided: 2026-12-10\n---\n\n# Style\n\n- BE4. Mirror test files.\n- BE9. Test helpers call t.Helper().\n\nSources: Go wiki.\n"; file("teams/backend/style.md") != want {
 		t.Errorf("accepted new into an existing file:\n%s\nwant:\n%s", file("teams/backend/style.md"), want)
 	}
-	if want := "---\ntier: mandatory\ndecided: 2026-12-10\nreview_by: 2027-06-10\ncheck: agent\n---\n\n# Database rules\n\n- BE10. Every query has a deadline.\n"; file("teams/backend/db.md") != want {
+	if want := "---\ntier: mandatory\ndecided: 2026-12-10\nreview_by: 2027-06-10\n---\n\n# Database rules\n\n- BE10. Every query has a deadline.\n"; file("teams/backend/db.md") != want {
 		t.Errorf("accepted new into a new mandatory file:\n%s\nwant:\n%s", file("teams/backend/db.md"), want)
 	}
-	if want := "---\ntier: mandatory\ndecided: 2026-12-10\nreview_by: 2027-06-10\ncheck: agent\nsupersedes: BE1@2026-12-04\n---\n\n# Go\n\n" +
+	if want := "---\ntier: mandatory\ndecided: 2026-12-10\nreview_by: 2027-06-10\nsupersedes: BE1@2026-12-04\n---\n\n# Go\n\n" +
 		"- BE1. Integration tests skip without their environment variable.\n- BE3. No in-band sentinels.\n"; file("teams/backend/go.md") != want {
 		t.Errorf("accepted change and retire:\n%s\nwant:\n%s", file("teams/backend/go.md"), want)
 	}
@@ -159,8 +159,6 @@ func TestRouteRefusals(t *testing.T) {
 	}{
 		{"tier differs from the target file", proposal("kind: new\ntarget: teams/backend/style.md\nrule_id: BE20\ntier: mandatory\nstatus: accepted\n", "T", "- BE20. x."),
 			"is tier recommended, the proposal is mandatory"},
-		{"new mandatory file without check", proposal("kind: new\ntarget: teams/backend/new.md\nrule_id: BE20\ntier: mandatory\nstatus: accepted\n", "T", "- BE20. x."),
-			"needs check:"},
 		{"change of an unknown rule", proposal("kind: change\nrule_id: ZZ9\nstatus: accepted\n", "T", "- ZZ9. x."), "no rule ZZ9"},
 		{"rejected without a reason", proposal("kind: new\ntarget: teams/backend/style.md\nrule_id: BE20\ntier: recommended\nstatus: rejected\n", "T", "- BE20. x."),
 			"needs a reason"},

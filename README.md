@@ -66,7 +66,6 @@ Each document has front matter and one bullet per rule:
 tier: mandatory          # mandatory | recommended | reference
 decided: 2026-12-06
 review_by: 2027-06-06    # mandatory only, at most 6 months after decided
-check: agent             # mandatory only
 ---
 
 # Service security
