@@ -2,7 +2,8 @@
 # (docs/cairn-bot.md). On a PR push it routes whatever was decided by editing; on a PR comment it first applies the
 # comment's slash commands (CODEOWNERS only) and replies. It commits and pushes only when files changed, so the bot's
 # own push, which re-triggers it, changes nothing and stops there. On a schedule it returns due deferred proposals in
-# a new PR. The caller pins this workflow and cairn-ref to the same commit SHA and passes the App's secrets.
+# a new PR; run by hand, it does the same on the branch it was started on, into that branch. The caller pins this
+# workflow and cairn-ref to the same commit SHA and passes the App's secrets.
 name: knowledge-route
 
 on:
@@ -59,7 +60,7 @@ jobs:
           case "$EVENT" in
             pull_request) pr=$PR_FROM_PUSH ;;
             issue_comment) pr=$PR_FROM_COMMENT ;;
-            *) echo "ref=main" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            *) echo "ref=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"; exit 0 ;; # schedule: the default branch
           esac
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
           echo "ref=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .head.ref)" >> "$GITHUB_OUTPUT"
@@ -104,7 +105,7 @@ jobs:
             git switch -c "$branch"
             git commit -q -m "Return deferred proposals whose revisit date has come"
             git push -q origin "$branch"
-            gh pr create --head "$branch" --base main --label proposals \
+            gh pr create --head "$branch" --base "$GITHUB_REF_NAME" --label proposals \
               --title "Deferred proposals back for a decision ($(date -u +%Y-%m-%d))" \
               --body "Their revisit date has come. Decide each one by editing its status or commenting /accept, /reject or /defer."
           else
