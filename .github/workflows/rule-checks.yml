@@ -1,0 +1,66 @@
+# Reusable: run the rule checks on a product repo's pull request (docs: rule-checks.md). Call it pinned by commit SHA
+# and pass the same SHA as cairn-ref:
+#   jobs:
+#     checks:
+#       uses: fikrimohammad/cairn/.github/workflows/rule-checks.yml@<sha>
+#       with: { cairn-ref: <sha> }
+# mode: report (default) shows findings without failing; block fails on any finding on a changed line.
+name: rule-checks
+
+on:
+  workflow_call:
+    inputs:
+      cairn-ref:
+        description: the cairn commit SHA this workflow is pinned to
+        required: true
+        type: string
+      mode:
+        description: report (never fails) or block
+        required: false
+        type: string
+        default: report
+      full:
+        description: report findings on every line, not only the lines the PR changed
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  cairn-checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: fikrimohammad/cairn
+          ref: ${{ inputs.cairn-ref }}
+          path: cairn
+          persist-credentials: false
+      # go-servicekit's sdkcheck (GO1, GO3, GO4, GO16), at the commit the shared golangci-lint config comes from.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: fikrimohammad/go-servicekit
+          ref: e527399a5a25ce87183c1d1bd9efe5c63834037a
+          path: servicekit
+          persist-credentials: false
+      - name: build cairn
+        working-directory: cairn
+        run: go build -o "$RUNNER_TEMP/cairn" ./cmd/cairn
+      - name: rule checks
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          MODE: ${{ inputs.mode }}
+          FULL: ${{ inputs.full }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          REPO=repo CAIRN="$RUNNER_TEMP/cairn" SERVICEKIT="$PWD/servicekit" OUT="$RUNNER_TEMP/checks" \
+            PR_BODY_FILE="$RUNNER_TEMP/pr-body.md" cairn/checks/run.sh

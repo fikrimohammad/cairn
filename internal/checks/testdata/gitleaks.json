@@ -1,0 +1,42 @@
+[
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 3,
+  "EndLine": 3,
+  "StartColumn": 8,
+  "EndColumn": 58,
+  "Match": "token = \"REDACTED\"",
+  "Secret": "REDACTED",
+  "File": "main.go",
+  "SymlinkFile": "",
+  "Commit": "21271177b25b4113cd1aef21c136493127706011",
+  "Entropy": 4.9001155,
+  "Author": "t",
+  "Email": "t@l",
+  "Date": "2026-12-07T01:30:52Z",
+  "Message": "pr",
+  "Tags": [],
+  "Fingerprint": "21271177b25b4113cd1aef21c136493127706011:main.go:generic-api-key:3"
+ },
+ {
+  "RuleID": "github-pat",
+  "Description": "Uncovered a GitHub Personal Access Token, potentially leading to unauthorized repository access and sensitive content exposure.",
+  "StartLine": 3,
+  "EndLine": 3,
+  "StartColumn": 17,
+  "EndColumn": 56,
+  "Match": "REDACTED",
+  "Secret": "REDACTED",
+  "File": "main.go",
+  "SymlinkFile": "",
+  "Commit": "21271177b25b4113cd1aef21c136493127706011",
+  "Entropy": 4.903056,
+  "Author": "t",
+  "Email": "t@l",
+  "Date": "2026-12-07T01:30:52Z",
+  "Message": "pr",
+  "Tags": [],
+  "Fingerprint": "21271177b25b4113cd1aef21c136493127706011:main.go:github-pat:3"
+ }
+]
