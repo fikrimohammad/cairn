@@ -2,6 +2,7 @@ package hindsight
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,7 +14,9 @@ import (
 
 // Fake is an in-memory Hindsight for tests: the endpoints Client uses, with the behaviour observed on Hindsight
 // 1.3.0 (creating an existing knowledge bank succeeds, an identical ingest is reported unchanged, size_bytes is the
-// UTF-8 length of the text, a PATCH of a missing memory bank's config creates it, missing things are 404).
+// UTF-8 length of the text, a PATCH of a missing memory bank's config creates it, missing things are 404, creating an
+// existing mental model is 409). A mental model's content is built at once: the bank's memories that carry one of
+// its tags (every memory when it has none), in document id order, one per line; its operation is completed.
 type Fake struct {
 	URL string
 
@@ -21,16 +24,20 @@ type Fake struct {
 	key      string
 	pageSize int
 
-	mu    sync.Mutex
-	kb    map[string]map[string]string // knowledge bank → document id → text
-	mem   map[string]*string           // memory bank → MCP server instructions (nil: none set)
-	calls []string
-	fail  map[string]int // "METHOD /path" prefix → status to answer instead
+	mu     sync.Mutex
+	kb     map[string]map[string]string       // knowledge bank → document id → text
+	mem    map[string]*string                 // memory bank → MCP server instructions (nil: none set)
+	mems   map[string]map[string]Memory       // memory bank → document id → memory
+	models map[string]map[string]*MentalModel // memory bank → mental model id → model
+	ops    map[string]string                  // operation id → bank
+	calls  []string
+	fail   map[string]int // "METHOD /path" prefix → status to answer instead
 }
 
 // NewFake starts a fake that accepts only key. Close it when done.
 func NewFake(key string) *Fake {
-	f := &Fake{key: key, pageSize: 0, kb: map[string]map[string]string{}, mem: map[string]*string{}, fail: map[string]int{}}
+	f := &Fake{key: key, pageSize: 0, kb: map[string]map[string]string{}, mem: map[string]*string{}, fail: map[string]int{},
+		mems: map[string]map[string]Memory{}, models: map[string]map[string]*MentalModel{}, ops: map[string]string{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	f.URL = f.srv.URL
 	return f
@@ -55,6 +62,37 @@ func (f *Fake) FailOn(prefix string, status int) {
 		return
 	}
 	f.fail[prefix] = status
+}
+
+// PutMemory stores a memory directly in a memory bank (creating the bank), as if a session had retained it.
+func (f *Fake) PutMemory(bank, documentID, content string, tags ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.memExists(bank) {
+		f.mem[bank] = nil
+	}
+	if f.mems[bank] == nil {
+		f.mems[bank] = map[string]Memory{}
+	}
+	f.mems[bank][documentID] = Memory{Content: content, DocumentID: documentID, Tags: tags}
+}
+
+// Memories returns a memory bank's memories by document id.
+func (f *Fake) Memories(bank string) map[string]Memory {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.mems[bank])
+}
+
+// MentalModelOf returns a bank's mental model as the fake holds it.
+func (f *Fake) MentalModelOf(bank, id string) (MentalModel, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m, ok := f.models[bank][id]
+	if !ok {
+		return MentalModel{}, false
+	}
+	return *m, true
 }
 
 // PutDocument stores a document directly, as if someone had ingested it by hand.
@@ -243,9 +281,58 @@ func (f *Fake) memory(w http.ResponseWriter, r *http.Request, seg []string) {
 	case len(seg) == 1 && r.Method == http.MethodDelete:
 		delete(f.mem, seg[0])
 		writeJSON(w, http.StatusOK, map[string]any{"success": true})
+	case len(seg) == 2 && seg[1] == "memories" && r.Method == http.MethodPost:
+		var in struct {
+			Items []Memory `json:"items"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if f.mems[seg[0]] == nil {
+			f.mems[seg[0]] = map[string]Memory{}
+		}
+		for _, m := range in.Items {
+			f.mems[seg[0]][m.DocumentID] = m
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "bank_id": seg[0], "items_count": len(in.Items), "async": false})
+	case len(seg) == 2 && seg[1] == "stats" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{"bank_id": seg[0], "pending_operations": 0, "pending_consolidation": 0})
+	case len(seg) == 2 && seg[1] == "mental-models" && r.Method == http.MethodPost:
+		var m MentalModel
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		if _, ok := f.models[seg[0]][m.ID]; ok {
+			writeJSON(w, http.StatusConflict, map[string]string{"detail": "mental model '" + m.ID + "' already exists"})
+			return
+		}
+		if f.models[seg[0]] == nil {
+			f.models[seg[0]] = map[string]*MentalModel{}
+		}
+		f.models[seg[0]][m.ID] = &m
+		writeJSON(w, http.StatusOK, map[string]string{"mental_model_id": m.ID, "operation_id": f.reflect(seg[0], &m)})
+	case len(seg) >= 3 && seg[1] == "mental-models" && f.models[seg[0]][seg[2]] == nil:
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "mental model '" + seg[2] + "' not found"})
+	case len(seg) == 3 && seg[1] == "mental-models" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, f.models[seg[0]][seg[2]])
+	case len(seg) == 4 && seg[1] == "mental-models" && seg[3] == "refresh" && r.Method == http.MethodPost:
+		writeJSON(w, http.StatusOK, map[string]string{"operation_id": f.reflect(seg[0], f.models[seg[0]][seg[2]]), "status": "queued"})
+	case len(seg) == 3 && seg[1] == "operations" && r.Method == http.MethodGet && f.ops[seg[2]] == seg[0]:
+		writeJSON(w, http.StatusOK, map[string]any{"operation_id": seg[2], "status": "completed"})
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "Not Found"})
 	}
+}
+
+// reflect builds m's content from the bank's memories and returns a completed operation's id.
+func (f *Fake) reflect(bank string, m *MentalModel) string {
+	var lines []string
+	for _, id := range sortedKeys(f.mems[bank]) {
+		mem := f.mems[bank][id]
+		if len(m.Tags) == 0 || slices.ContainsFunc(mem.Tags, func(t string) bool { return slices.Contains(m.Tags, t) }) {
+			lines = append(lines, mem.Content)
+		}
+	}
+	m.Content = strings.Join(lines, "\n")
+	op := "op-" + strconv.Itoa(len(f.ops)+1)
+	f.ops[op] = bank
+	return op
 }
 
 func (f *Fake) memExists(bank string) bool {

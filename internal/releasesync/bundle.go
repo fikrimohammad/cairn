@@ -13,6 +13,7 @@ import (
 	"io"
 	"path"
 	"strings"
+	"testing/fstest"
 
 	"github.com/fikrimohammad/cairn/internal/github"
 	"github.com/fikrimohammad/cairn/internal/knowledge"
@@ -155,4 +156,29 @@ func untar(data []byte) (map[string][]byte, error) {
 		}
 		files[h.Name] = b
 	}
+}
+
+// LatestTree downloads and checks the latest release, as a sync would, and returns its knowledge documents as a tree
+// at their repo paths, with the release's tag. Nothing is applied.
+func (s *Syncer) LatestTree(ctx context.Context) (*knowledge.Tree, string, error) {
+	rel, err := s.resolve(ctx, "")
+	if err != nil {
+		return nil, "", err
+	}
+	d, err := s.download(ctx, rel)
+	if err != nil {
+		return nil, "", err
+	}
+	t, err := check(d, rel.Tag)
+	if err != nil {
+		return nil, "", err
+	}
+	fsys := fstest.MapFS{}
+	for _, docs := range t.Docs {
+		for id, text := range docs {
+			fsys[strings.ReplaceAll(id, "__", "/")] = &fstest.MapFile{Data: []byte(text)}
+		}
+	}
+	tree, err := knowledge.LoadTree(fsys)
+	return tree, rel.Tag, err
 }

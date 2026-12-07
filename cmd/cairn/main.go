@@ -27,11 +27,12 @@ commands:
   route     move decided proposals where their decision puts them; --dry-run prints only
   command   apply the slash commands in a PR comment (--author, --body-file) and print the replies
   bot       bot check|token|comment --repo owner/name: act as the cairn bot App
+  promote   --dry-run: export standing lessons, build the team inbox's digest and print it
   version   print the version
   help      print this help
 `
 
-// commands maps each subcommand to its handler; later tasks add check, promote, scan, status and report.
+// commands maps each subcommand to its handler; later tasks add scan, status and report.
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"validate": runValidate,
 	"bundle":   runBundle,
@@ -40,6 +41,7 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"route":    runRoute,
 	"bot":      runBot,
 	"command":  runCommand,
+	"promote":  runPromote,
 	"version": func(_ []string, stdout, _ io.Writer) int {
 		sayf(stdout, "%s\n", version)
 		return 0
