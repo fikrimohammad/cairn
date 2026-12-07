@@ -24,8 +24,25 @@ jobs:
       - name: build for macOS (darwin/arm64)
         run: GOOS=darwin GOARCH=arm64 go build -o /dev/null ./...
       - name: shellcheck
-        run: docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d deploy/onboard.sh githooks/pre-push
+        run: docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d deploy/onboard.sh githooks/pre-push checks/run.sh checks/selftest.sh
       - name: actionlint
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9 -color=false
       - name: image builds
         run: docker build -q -t cairn:ci -f deploy/cairn/Dockerfile . && docker run --rm cairn:ci version
+
+  rule-checks-selftest:
+    # The rule checks end to end: every planted violation reported, old ones not, a clean PR passes, no secret leaks.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: fikrimohammad/go-servicekit
+          ref: e527399a5a25ce87183c1d1bd9efe5c63834037a
+          path: .servicekit
+          persist-credentials: false
+      - name: self-test
+        run: |
+          go build -o "$RUNNER_TEMP/cairn" ./cmd/cairn
+          CAIRN="$RUNNER_TEMP/cairn" SERVICEKIT="$PWD/.servicekit" checks/selftest.sh
+

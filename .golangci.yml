@@ -154,7 +154,7 @@ linters:
       enable: [identical]
 
     ireturn:
-      allow: [anon, error, empty, stdlib, generic, github.com/fikrimohammad/cairn/]
+      allow: [anon, error, empty, stdlib, generic, go.opentelemetry.io/otel/, github.com/fikrimohammad/cairn/]
 
     perfsprint:
       errorf: false # Go 1.26 eliminated the allocation penalty on unformatted fmt.Errorf.

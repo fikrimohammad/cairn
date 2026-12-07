@@ -1,0 +1,4 @@
+sdk.go:15:2: error-log-and-return: error is both logged and returned; return it with context and let the caller decide whether to log (https://go.dev/wiki/CodeReviewComments#handle-errors)
+sdk.go:19:2: library-panic: library code returns errors; panic only for API misuse or broken invariants, and never across the package boundary (https://go.dev/doc/effective_go#panic)
+sdkcheck: 2 finding(s)
+exit status 1
