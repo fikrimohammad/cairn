@@ -11,6 +11,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/cairn-selftest.XXXXXX")
 trap '[ -n "${KEEP:-}" ] || rm -rf "$work"' EXIT
 g() { git -C "$1" -c user.name=selftest -c user.email=selftest@localhost -c commit.gpgsign=false "${@:2}"; }
 
+# The clean PR runs first, so on a fresh runner it is the one that pulls each image: a pull's chatter must not
+# turn into a finding.
 # base: a Go module with an old unchecked error (must not be reported), and one migration.
 base_repo() {
   local r=$1
@@ -23,9 +25,23 @@ base_repo() {
   g "$r" commit -q -m "base"
 }
 
+fail=0
+clean=$work/clean
+base_repo "$clean"
+base=$(git -C "$clean" rev-parse HEAD)
+printf '// Package svc is a self-test fixture.\npackage svc\n\n// Sum adds two numbers.\nfunc Sum(a, b int) int { return a + b }\n' > "$clean/svc/sum.go"
+g "$clean" add -A
+g "$clean" commit -q -m "pr"
+printf '## What\nx\n## Why\ny\n## How it was verified\nz\n## Risk and rollback\nw\n' > "$work/body.md"
+if ! REPO=$clean BASE=$base OUT=$work/clean-out MODE=block PR_TITLE="feat(svc): add Sum" PR_BODY_FILE=$work/body.md \
+  "$CHECKS/run.sh" > "$work/clean.out" 2>&1; then
+  cat "$work/clean.out"
+  echo "SELFTEST FAIL: the clean PR failed"
+  fail=1
+fi
 bad=$work/bad
 base_repo "$bad"
-base=$(git -C "$bad" rev-parse HEAD)
+bad_base=$(git -C "$bad" rev-parse HEAD)
 token="gh""p_$(head -c 400 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-36)" # ends on its own: no SIGPIPE
 contact="ops""@""acme.example"
 cat > "$bad/svc/new.go" <<GO
@@ -58,11 +74,10 @@ g "$bad" commit -q -m "pr"
 out=$work/bad.out
 set +e
 : > "$work/empty-body.md"
-REPO=$bad BASE=$base OUT=$work/bad-out MODE=block PR_TITLE="Added stuff." PR_BODY_FILE=$work/empty-body.md "$CHECKS/run.sh" > "$out" 2>&1
+REPO=$bad BASE=$bad_base OUT=$work/bad-out MODE=block PR_TITLE="Added stuff." PR_BODY_FILE=$work/empty-body.md "$CHECKS/run.sh" > "$out" 2>&1
 code=$?
 set -e
 cat "$out"
-fail=0
 [ "$code" = 1 ] || { echo "SELFTEST FAIL: block mode with violations exited $code, want 1"; fail=1; }
 for rule in SEC1 SEC2 CM1 CM2 BE7 GO1 INF1 CT2 PG1 PG2 PG4 PG19 PG21 SH2 CH10; do
   if ! grep -qE "^[a-z-]+ $rule " "$out"; then echo "SELFTEST FAIL: no $rule finding"; fail=1; fi
@@ -73,19 +88,6 @@ if leaks=$(grep -l -F "$token" "$work"/bad-out/* "$out"); then
   fail=1
 fi
 
-clean=$work/clean
-base_repo "$clean"
-base=$(git -C "$clean" rev-parse HEAD)
-printf '// Package svc is a self-test fixture.\npackage svc\n\n// Sum adds two numbers.\nfunc Sum(a, b int) int { return a + b }\n' > "$clean/svc/sum.go"
-g "$clean" add -A
-g "$clean" commit -q -m "pr"
-printf '## What\nx\n## Why\ny\n## How it was verified\nz\n## Risk and rollback\nw\n' > "$work/body.md"
-if ! REPO=$clean BASE=$base OUT=$work/clean-out MODE=block PR_TITLE="feat(svc): add Sum" PR_BODY_FILE=$work/body.md \
-  "$CHECKS/run.sh" > "$work/clean.out" 2>&1; then
-  cat "$work/clean.out"
-  echo "SELFTEST FAIL: the clean PR failed"
-  fail=1
-fi
 # a tool that can't run, or code it can't build, must show up as a finding, never as a silent pass
 printf 'package svc\n\nfunc Broken( {\n' > "$clean/svc/broken.go"
 g "$clean" add -A
