@@ -1,0 +1,48 @@
+# Reusable: when a knowledge repo's PR labelled proposals (and not auto: the promotion bot tags its own auto PRs)
+# is merged, the cairn bot tags the merge commit with the next free vYYYY.MM.DD[.N], which runs the release
+# workflow (a tag pushed with the workflow's own token would not). The caller listens to pull_request closed,
+# pins this workflow and cairn-ref to the same commit SHA, and passes the App's secrets.
+name: knowledge-tag
+
+on:
+  workflow_call:
+    inputs:
+      cairn-ref:
+        description: the cairn commit SHA this workflow is pinned to
+        required: true
+        type: string
+    secrets:
+      app-id:
+        required: true
+      app-key:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    if: >-
+      github.event.pull_request.merged &&
+      contains(github.event.pull_request.labels.*.name, 'proposals') &&
+      !contains(github.event.pull_request.labels.*.name, 'auto')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: fikrimohammad/cairn
+          ref: ${{ inputs.cairn-ref }}
+          path: cairn
+          persist-credentials: false
+      - name: build cairn
+        working-directory: cairn
+        run: go build -o "$RUNNER_TEMP/cairn" ./cmd/cairn
+      - name: tag the merge commit as the cairn bot
+        env:
+          APP_KEY: ${{ secrets.app-key }}
+          CAIRN_BOT_APP_ID: ${{ secrets.app-id }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          umask 077
+          printf '%s\n' "$APP_KEY" > "$RUNNER_TEMP/bot.pem"
+          CAIRN_BOT_KEY_FILE="$RUNNER_TEMP/bot.pem" "$RUNNER_TEMP/cairn" bot tag --repo "$GITHUB_REPOSITORY" --sha "$SHA"

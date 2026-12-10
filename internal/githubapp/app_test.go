@@ -25,7 +25,9 @@ type fakeGitHub struct {
 	t          *testing.T
 	pub        *rsa.PublicKey
 	appID      int64
-	conclusion string // of the "validate" check run
+	conclusion string   // of the "validate" check run
+	extra      []string // conclusions of more "validate" runs on the same commit ("" = still running)
+	tags       []string // existing tag refs
 	mu         sync.Mutex
 	calls      []string
 	bodies     map[string]map[string]any
@@ -69,9 +71,35 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(http.StatusOK, map[string]any{"check_runs": []any(nil)})
 			return
 		}
-		reply(http.StatusOK, map[string]any{"check_runs": []map[string]string{{"status": "completed", "conclusion": f.conclusion}}})
+		runs := []map[string]string{{"status": "completed", "conclusion": f.conclusion}}
+		for _, c := range f.extra {
+			status := "completed"
+			if c == "" {
+				status = "in_progress"
+			}
+			runs = append(runs, map[string]string{"status": status, "conclusion": c})
+		}
+		reply(http.StatusOK, map[string]any{"check_runs": runs})
 	case call == "PUT /repos/owner/knowledge/pulls/7/merge":
-		reply(http.StatusOK, map[string]bool{"merged": true})
+		reply(http.StatusOK, map[string]any{"merged": true, "sha": "merge777"})
+	case call == "GET /repos/owner/knowledge/pulls/7":
+		reply(http.StatusOK, map[string]any{"number": 7, "head": map[string]string{"sha": "routed456", "ref": "promotion/x"}})
+	case call == "GET /repos/owner/knowledge/git/ref/heads/main":
+		reply(http.StatusOK, map[string]any{"object": map[string]string{"sha": "main000"}})
+	case call == "GET /repos/owner/knowledge/git/commits/main000":
+		reply(http.StatusOK, map[string]any{"tree": map[string]string{"sha": "tree000"}})
+	case call == "POST /repos/owner/knowledge/git/trees":
+		reply(http.StatusCreated, map[string]string{"sha": "tree111"})
+	case call == "POST /repos/owner/knowledge/git/commits":
+		reply(http.StatusCreated, map[string]string{"sha": "commit111"})
+	case strings.HasPrefix(call, "GET /repos/owner/knowledge/git/matching-refs/tags/"):
+		var refs []map[string]string
+		for _, t := range f.tags {
+			if strings.HasPrefix(t, strings.TrimPrefix(r.URL.Path, "/repos/owner/knowledge/git/matching-refs/")) {
+				refs = append(refs, map[string]string{"ref": "refs/" + t})
+			}
+		}
+		reply(http.StatusOK, refs)
 	default:
 		reply(http.StatusNotFound, map[string]string{"message": "Not Found"})
 	}
@@ -174,7 +202,7 @@ func TestMergeIfGreen(t *testing.T) {
 
 	for _, c := range []string{"", "failure"} { // pending, then red: never merged
 		f.conclusion = c
-		if err := repo.MergeIfGreen(ctx, pr, "validate", "Promotion (#7)"); err == nil {
+		if _, err := repo.MergeIfGreen(ctx, pr, "validate", "Promotion (#7)"); err == nil {
 			t.Errorf("merged with validate = %q", c)
 		}
 	}
@@ -184,14 +212,63 @@ func TestMergeIfGreen(t *testing.T) {
 		}
 	}
 	f.conclusion = "success"
-	if err := repo.MergeIfGreen(ctx, pr, "validate", "Promotion (#7)"); err != nil {
-		t.Fatalf("MergeIfGreen() on green = %v", err)
+	for _, extra := range []string{"", "failure"} { // a second run still going, or red: never merged
+		f.extra = []string{extra}
+		if _, err := repo.MergeIfGreen(ctx, pr, "validate", "Promotion (#7)"); err == nil {
+			t.Errorf("merged with a second validate run %q", extra)
+		}
+	}
+	f.extra = []string{"success"}
+	if sha, err := repo.MergeIfGreen(ctx, pr, "validate", "Promotion (#7)"); err != nil || sha != "merge777" {
+		t.Fatalf("MergeIfGreen() on green = %q, %v", sha, err)
 	}
 	if b := f.bodies["PUT /repos/owner/knowledge/pulls/7/merge"]; b["sha"] != "abc123" || b["merge_method"] != "squash" {
 		t.Errorf("merge body = %v, want the checked head sha and squash", b)
 	}
 	if c, err := repo.WaitForCheck(ctx, "abc123", "validate", time.Millisecond); err != nil || c != "success" {
 		t.Errorf("WaitForCheck() = %q, %v", c, err)
+	}
+}
+
+func TestCommitFilesAndTags(t *testing.T) {
+	app, f, _ := setup(t)
+	ctx := t.Context()
+	repo := app.Repo("owner/knowledge", Token{Value: instToken})
+	base, err := repo.Ref(ctx, "main")
+	if err != nil || base != "main000" {
+		t.Fatalf("Ref() = %q, %v", base, err)
+	}
+	sha, err := repo.CommitFiles(ctx, "promotion/2026-12-14-auto", base, "Promotion", map[string]string{"proposals/b.md": "B", "proposals/a.md": "A"})
+	if err != nil || sha != "commit111" {
+		t.Fatalf("CommitFiles() = %q, %v", sha, err)
+	}
+	tree := f.bodies["POST /repos/owner/knowledge/git/trees"]
+	entries, _ := tree["tree"].([]any)
+	if tree["base_tree"] != "tree000" || len(entries) != 2 || entries[0].(map[string]any)["path"] != "proposals/a.md" {
+		t.Errorf("tree = %v", tree)
+	}
+	if c := f.bodies["POST /repos/owner/knowledge/git/commits"]; c["tree"] != "tree111" || c["parents"].([]any)[0] != "main000" {
+		t.Errorf("commit = %v", c)
+	}
+	if b := f.bodies["POST /repos/owner/knowledge/git/refs"]; b["ref"] != "refs/heads/promotion/2026-12-14-auto" || b["sha"] != "commit111" {
+		t.Errorf("branch = %v", b)
+	}
+	if pr, err := repo.PullRequest(ctx, 7); err != nil || pr.Head.SHA != "routed456" {
+		t.Errorf("PullRequest() = %+v, %v", pr, err)
+	}
+	day := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		tags []string
+		want string
+	}{
+		{nil, "v2026.12.14"},
+		{[]string{"tags/v2026.12.13", "tags/v2026.12.14"}, "v2026.12.14.1"},
+		{[]string{"tags/v2026.12.14", "tags/v2026.12.14.1", "tags/v2026.12.14.3"}, "v2026.12.14.4"},
+	} {
+		f.tags = tt.tags
+		if got, err := repo.NextTag(ctx, day); err != nil || got != tt.want {
+			t.Errorf("NextTag() with %v = %q, %v; want %q", tt.tags, got, err, tt.want)
+		}
 	}
 }
 
