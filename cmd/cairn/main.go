@@ -26,8 +26,8 @@ commands:
   run       run the scheduled jobs (sync every 10 minutes) until SIGTERM
   route     move decided proposals where their decision puts them; --dry-run prints only
   command   apply the slash commands in a PR comment (--author, --body-file) and print the replies
-  bot       bot check|token|comment --repo owner/name: act as the cairn bot App
-  promote   --dry-run: export standing lessons, build the team inbox's digest and print it
+  bot       bot check|token|comment|tag --repo owner/name: act as the cairn bot App
+  promote   run the weekly promotion now; --dry-run prints the PRs it would open and opens nothing
   version   print the version
   help      print this help
 `
