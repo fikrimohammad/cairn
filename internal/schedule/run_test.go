@@ -120,3 +120,41 @@ func TestNeverOverlapsAndFinishesTheCurrentRun(t *testing.T) {
 		t.Errorf("runs = %d, want 1: no new run after cancellation", runs.Load())
 	}
 }
+
+func TestWeekly(t *testing.T) {
+	jkt := time.FixedZone("WIB", 7*3600)
+	monday7 := Weekly(time.Monday, 7, 0)
+	for _, tt := range []struct{ now, want time.Time }{
+		{time.Date(2026, 12, 11, 15, 0, 0, 0, jkt), time.Date(2026, 12, 14, 7, 0, 0, 0, jkt)}, // Friday → next Monday
+		{time.Date(2026, 12, 14, 6, 59, 0, 0, jkt), time.Date(2026, 12, 14, 7, 0, 0, 0, jkt)}, // Monday, before the slot
+		{time.Date(2026, 12, 14, 7, 0, 0, 0, jkt), time.Date(2026, 12, 21, 7, 0, 0, 0, jkt)},  // at the slot → next week
+		{time.Date(2026, 12, 13, 23, 0, 0, 0, jkt), time.Date(2026, 12, 14, 7, 0, 0, 0, jkt)}, // Sunday night
+	} {
+		if got := monday7(tt.now); !got.Equal(tt.want) {
+			t.Errorf("Weekly(Monday 07:00)(%s) = %s, want %s", tt.now, got, tt.want)
+		}
+	}
+}
+
+func TestSlotJobRunsOnlyAtItsSlots(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	var runs atomic.Int32
+	var log safeBuffer
+	slot := 30 * time.Millisecond
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Run(ctx, []Job{{Name: "promote", Next: func(now time.Time) time.Time { return now.Add(slot) },
+			Run: func(context.Context) (string, error) { runs.Add(1); return "ok", nil }}}, &log)
+	}()
+	time.Sleep(slot / 2)
+	if n := runs.Load(); n != 0 {
+		t.Errorf("a slot job ran %d times before its first slot", n)
+	}
+	time.Sleep(2 * slot)
+	cancel()
+	<-done
+	if n := runs.Load(); n < 1 || !strings.Contains(log.String(), "promote: ok") {
+		t.Errorf("runs = %d, log %q; want it to run at its slot", n, log.String())
+	}
+}

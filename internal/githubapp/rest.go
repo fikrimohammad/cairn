@@ -3,8 +3,12 @@ package githubapp
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -49,8 +53,9 @@ func (r *Repo) AddLabels(ctx context.Context, number int, labels ...string) erro
 	return r.do(ctx, "add labels", http.MethodPost, fmt.Sprintf("/issues/%d/labels", number), map[string][]string{"labels": labels}, nil)
 }
 
-// CheckConclusion returns the conclusion of the check run named name on commit sha ("success", "failure", …), or
-// "" when it hasn't completed or doesn't exist yet.
+// CheckConclusion returns the conclusion of every check run named name on commit sha, taken together: "" while none
+// exists or any is still running, the first conclusion that isn't "success", else "success". A commit can have
+// several runs of one check (a PR's opened and labeled events): all must succeed.
 func (r *Repo) CheckConclusion(ctx context.Context, sha, name string) (string, error) {
 	var out struct {
 		CheckRuns []struct {
@@ -62,26 +67,113 @@ func (r *Repo) CheckConclusion(ctx context.Context, sha, name string) (string, e
 	if err := r.do(ctx, "check runs", http.MethodGet, path, nil, &out); err != nil {
 		return "", err
 	}
+	if len(out.CheckRuns) == 0 {
+		return "", nil
+	}
 	for _, c := range out.CheckRuns {
-		if c.Status == "completed" {
+		if c.Status != "completed" {
+			return "", nil
+		}
+	}
+	for _, c := range out.CheckRuns {
+		if c.Conclusion != "success" {
 			return c.Conclusion, nil
 		}
 	}
-	return "", nil
+	return "success", nil
 }
 
 // MergeIfGreen squash-merges a pull request only when the check named check succeeded on its head commit, and only
-// that commit (GitHub refuses the merge if the head moved). Without branch protection, this is the guard.
-func (r *Repo) MergeIfGreen(ctx context.Context, pr PullRequest, check, subject string) error {
+// that commit (GitHub refuses the merge if the head moved), and returns the merge commit. Without branch
+// protection, this is the guard.
+func (r *Repo) MergeIfGreen(ctx context.Context, pr PullRequest, check, subject string) (string, error) {
 	conclusion, err := r.CheckConclusion(ctx, pr.Head.SHA, check)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if conclusion != "success" {
-		return fmt.Errorf("github merge #%d: %s on %s is %q, not success", pr.Number, check, pr.Head.SHA, conclusion)
+		return "", fmt.Errorf("github merge #%d: %s on %s is %q, not success", pr.Number, check, pr.Head.SHA, conclusion)
 	}
-	return r.do(ctx, "merge", http.MethodPut, fmt.Sprintf("/pulls/%d/merge", pr.Number),
-		map[string]string{"merge_method": "squash", "sha": pr.Head.SHA, "commit_title": subject}, nil)
+	var out struct {
+		SHA string `json:"sha"`
+	}
+	err = r.do(ctx, "merge", http.MethodPut, fmt.Sprintf("/pulls/%d/merge", pr.Number),
+		map[string]string{"merge_method": "squash", "sha": pr.Head.SHA, "commit_title": subject}, &out)
+	return out.SHA, err
+}
+
+// PullRequest reads a pull request.
+func (r *Repo) PullRequest(ctx context.Context, number int) (PullRequest, error) {
+	var pr PullRequest
+	err := r.do(ctx, "get pull request", http.MethodGet, fmt.Sprintf("/pulls/%d", number), nil, &pr)
+	return pr, err
+}
+
+// Ref returns the commit a branch points at.
+func (r *Repo) Ref(ctx context.Context, branch string) (string, error) {
+	var out struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	err := r.do(ctx, "get ref", http.MethodGet, "/git/ref/heads/"+branch, nil, &out)
+	return out.Object.SHA, err
+}
+
+// CommitFiles writes files (path → content) in one commit on top of base and creates branch at it; it returns the
+// commit. GitHub signs a commit the App makes through the API.
+func (r *Repo) CommitFiles(ctx context.Context, branch, base, message string, files map[string]string) (string, error) {
+	var parent struct {
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+	}
+	if err := r.do(ctx, "get commit", http.MethodGet, "/git/commits/"+base, nil, &parent); err != nil {
+		return "", err
+	}
+	entries := make([]map[string]string, 0, len(files))
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		entries = append(entries, map[string]string{"path": p, "mode": "100644", "type": "blob", "content": files[p]})
+	}
+	var tree, commit struct {
+		SHA string `json:"sha"`
+	}
+	if err := r.do(ctx, "create tree", http.MethodPost, "/git/trees",
+		map[string]any{"base_tree": parent.Tree.SHA, "tree": entries}, &tree); err != nil {
+		return "", err
+	}
+	if err := r.do(ctx, "create commit", http.MethodPost, "/git/commits",
+		map[string]any{"message": message, "tree": tree.SHA, "parents": []string{base}}, &commit); err != nil {
+		return "", err
+	}
+	return commit.SHA, r.do(ctx, "create branch", http.MethodPost, "/git/refs",
+		map[string]string{"ref": "refs/heads/" + branch, "sha": commit.SHA}, nil)
+}
+
+// NextTag returns the next free release tag for day: vYYYY.MM.DD, then vYYYY.MM.DD.1, and so on.
+func (r *Repo) NextTag(ctx context.Context, day time.Time) (string, error) {
+	base := day.Format("v2006.01.02")
+	var refs []struct {
+		Ref string `json:"ref"`
+	}
+	if err := r.do(ctx, "list tags", http.MethodGet, "/git/matching-refs/tags/"+base, nil, &refs); err != nil {
+		return "", err
+	}
+	n := -1
+	for _, ref := range refs {
+		switch rest := strings.TrimPrefix(ref.Ref, "refs/tags/"+base); {
+		case rest == "":
+			n = max(n, 0)
+		case strings.HasPrefix(rest, "."):
+			if k, err := strconv.Atoi(rest[1:]); err == nil {
+				n = max(n, k)
+			}
+		}
+	}
+	if n < 0 {
+		return base, nil
+	}
+	return base + "." + strconv.Itoa(n+1), nil
 }
 
 // CreateTag creates a lightweight tag ref pointing at sha.

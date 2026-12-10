@@ -47,7 +47,8 @@ bundle-v2026.12.06.tar.gz: 7 banks, 21 documents, 3 chains
 | `cairn bundle --root <dir> --tag <tag>` | Validate, then write `bundle-<tag>.tar.gz` and its `.sha256` |
 | `cairn route --root <dir> [--dry-run]` | Move decided proposals to where their decision puts them |
 | `cairn sync [--tag <tag>] [--verify-only]` | Apply the latest release to Hindsight |
-| `cairn run` | Run `sync` every 10 minutes until stopped |
+| `cairn promote [--dry-run]` | Turn the week's captured lessons into proposals and open the PRs (`--dry-run` prints them) |
+| `cairn run` | Run `sync` every 10 minutes, and `promote` every Monday at 07:00 when `CAIRN_PROMOTE=weekly`, until stopped |
 
 ## The knowledge repo
 
@@ -94,6 +95,9 @@ jobs:
 ```
 
 `knowledge-release.yml` publishes a release for each `v*` tag; its caller needs `permissions: contents: write`.
+`knowledge-route.yml` routes decided proposals inside a PR, and `knowledge-tag.yml` tags a merged `proposals` PR;
+both act as the cairn bot App and take its `app-id` and `app-key` secrets. Pass `auto: true` to
+`knowledge-validate.yml` on the promotion bot's auto PRs (branch `promotion/<date>-auto`) to add V15.
 
 ## Syncing into Hindsight
 
@@ -107,13 +111,38 @@ jobs:
 | `CAIRN_GITHUB_TOKEN` | a token that can read that repo's releases |
 | `CAIRN_STATE_DIR` | where state is kept (default `/cairn/state`) |
 
-It only creates, changes or deletes banks whose id starts with `org-`. To run it as a container:
+Sync only creates, changes or deletes banks whose id starts with `org-`. To run it as a container:
 
 ```sh
 docker build -t cairn:<version> --build-arg VERSION=<version> -f deploy/cairn/Dockerfile .
 ```
 
 To connect Claude Code to those banks, see `deploy/onboard.sh --help`.
+
+## Promotion
+
+`cairn promote` turns lessons captured in the engineer's sessions into proposed rules:
+
+1. It creates or refreshes `standing-lessons-<project>` on the personal bank, one per project, from that project's
+   repos' sessions. These mental models are the only thing cairn writes there.
+2. It secret-scans each export and keeps only those that changed since the last run.
+3. It files them in `org-inbox-<team>` and builds that inbox's digest.
+4. One LLM call classifies every digest item against the latest release.
+5. A risk gate splits the proposals: low risk goes to an auto PR, which the bot merges and tags once `validate`
+   passed on its own commit and on the routed head; high risk goes to an expert PR (at most 5) for the engineer.
+
+On top of the sync settings it reads:
+
+| Variable | Value |
+|---|---|
+| `CAIRN_TEAM` | the engineer's team id |
+| `CAIRN_LLM_API_KEY` | the key of an OpenAI-compatible endpoint with structured output |
+| `CAIRN_LLM_BASE_URL`, `CAIRN_LLM_MODEL` | default OpenCode Go and `claude-haiku-5-5` |
+| `CAIRN_PERSONAL_BANK` | the bank sessions are captured in (default `claude-code`) |
+| `CAIRN_BOT_APP_ID`, `CAIRN_BOT_KEY_FILE` | the cairn bot App, for every run but `--dry-run` |
+| `CAIRN_PROMOTE` | `weekly` to schedule it in `cairn run` |
+
+Each run is recorded in `promotion.json` in the state directory.
 
 ## Contributing
 

@@ -5,11 +5,9 @@ import (
 	"errors"
 	"flag"
 	"io"
-	"maps"
 	"os"
 	"os/signal"
-	"slices"
-	"strings"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -17,8 +15,8 @@ import (
 	"github.com/fikrimohammad/cairn/internal/promote"
 )
 
-// runPromote runs the promotion pipeline. Publishing doesn't exist yet, so only --dry-run runs: it exports, builds
-// the digest, summarizes, gates and prints both PRs it would open; it opens nothing and records nothing.
+// runPromote runs the promotion pipeline once, now. --dry-run prints the digest and both PRs and opens and records
+// nothing; without it, the cairn bot opens the PRs, merges and tags the auto PR, and the run is recorded.
 func runPromote(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("promote", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -26,82 +24,65 @@ func runPromote(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if !*dryRun {
-		sayf(stderr, "cairn promote: only --dry-run is available until the publish stage exists\n")
-		return 2
-	}
 	env, err := readSyncEnv()
-	team := os.Getenv("CAIRN_TEAM")
-	if err == nil && team == "" {
-		err = errors.New("CAIRN_TEAM is not set")
-	}
-	var llm *promote.OpenAI
-	if err == nil {
-		llm, err = summarizerLLM()
-	}
 	if err != nil {
 		sayf(stderr, "cairn promote: %v\n", err)
 		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	pl, err := env.pipeline(ctx, *dryRun, stdout)
+	if err != nil {
+		sayf(stderr, "cairn promote: %v\n", err)
+		return 2
+	}
+	line, err := pl.Run(ctx)
+	sayf(stdout, "promote: %s\n", line)
+	if err != nil {
+		sayf(stderr, "cairn promote: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// pipeline builds a promotion run from the environment: CAIRN_TEAM, CAIRN_LLM_API_KEY and, unless dryRun, the cairn
+// bot (CAIRN_BOT_APP_ID, CAIRN_BOT_KEY_FILE), whose installation token is taken now and lasts an hour.
+func (e syncEnv) pipeline(ctx context.Context, dryRun bool, out io.Writer) (*promote.Pipeline, error) {
+	team := os.Getenv("CAIRN_TEAM")
+	if team == "" {
+		return nil, errors.New("CAIRN_TEAM is not set")
+	}
+	llm, err := summarizerLLM()
+	if err != nil {
+		return nil, err
 	}
 	personal := os.Getenv("CAIRN_PERSONAL_BANK")
 	if personal == "" {
 		personal = "claude-code"
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-
-	tree, tag, err := env.syncer().LatestTree(ctx)
+	pl := &promote.Pipeline{
+		Promoter: &promote.Promoter{Hindsight: hindsight.New(e.hindsightURL, e.hindsightKey, nil), Personal: personal,
+			Team: team, Poll: 5 * time.Second, Timeout: 15 * time.Minute, Now: time.Now},
+		Release:   e.syncer().LatestTree,
+		LLM:       llm,
+		StatePath: filepath.Join(e.stateDir, "promotion.json"),
+		Out:       out,
+		Poll:      15 * time.Second,
+		Wait:      15 * time.Minute, // ponytail: three waits fit the token's hour; refresh the token if checks get slower
+	}
+	if dryRun {
+		return pl, nil
+	}
+	app, err := botApp()
 	if err != nil {
-		sayf(stderr, "cairn promote: release: %v\n", err)
-		return 1
+		return nil, err
 	}
-	p := &promote.Promoter{Hindsight: hindsight.New(env.hindsightURL, env.hindsightKey, nil), Personal: personal, Team: team,
-		Poll: 5 * time.Second, Timeout: 15 * time.Minute, Now: time.Now}
-	exp, err := p.Export(ctx, promote.Projects(tree), nil)
+	tok, err := app.InstallationToken(ctx, e.repo)
 	if err != nil {
-		sayf(stderr, "cairn promote: export: %v\n", err)
-		return 1
+		return nil, err
 	}
-	sayf(stdout, "release %s; exported %s; empty %s\n", tag, list(slices.Sorted(maps.Keys(exp.Text))), list(exp.Empty))
-	for _, id := range slices.Sorted(maps.Keys(exp.Dropped)) {
-		sayf(stdout, "dropped %s: secret scan found %s\n", id, strings.Join(exp.Dropped[id], ", "))
-	}
-	if len(exp.Text) == 0 {
-		sayf(stdout, "nothing new: no digest, no PR\n")
-		return 0
-	}
-	digest, err := p.Digest(ctx, exp.Text)
-	if err != nil {
-		sayf(stderr, "cairn promote: digest: %v\n", err)
-		return 1
-	}
-	sayf(stdout, "\n# %s: proposed-conventions\n\n%s\n", p.Inbox(), digest)
-
-	items, err := promote.Summarize(ctx, llm, team, digest, tree.Docs)
-	if err != nil {
-		sayf(stderr, "cairn promote: summarize: %v\n", err)
-		return 1
-	}
-	plan := promote.Build(tree, items, time.Now())
-	if plan.Empty() {
-		sayf(stdout, "\nnothing to propose (%d items not proposed): no PR\n\n%s", len(plan.Skipped), plan.ExpertBody())
-		return 0
-	}
-	day := time.Now().Format("2006-01-02")
-	for _, pr := range []struct {
-		name, branch, body string
-		files              []promote.Proposal
-	}{{"Auto PR", "promotion/" + day + "-auto", plan.AutoBody(), plan.Auto},
-		{"Expert PR", "promotion/" + day, plan.ExpertBody(), plan.Expert}} {
-		if len(pr.files) == 0 {
-			continue
-		}
-		sayf(stdout, "\n# %s (would open %s)\n\n%s", pr.name, pr.branch, pr.body)
-		for _, f := range pr.files {
-			sayf(stdout, "\n===== %s\n%s", f.Path, f.Content)
-		}
-	}
-	return 0
+	pl.Repo = app.Repo(e.repo, tok)
+	return pl, nil
 }
 
 // summarizerLLM is OpenCode Go unless CAIRN_LLM_BASE_URL or CAIRN_LLM_MODEL say otherwise (changing the model is
@@ -120,11 +101,4 @@ func summarizerLLM() (*promote.OpenAI, error) {
 		llm.Model = "claude-haiku-5-5"
 	}
 	return llm, nil
-}
-
-func list(s []string) string {
-	if len(s) == 0 {
-		return "none"
-	}
-	return strings.Join(s, ", ")
 }
