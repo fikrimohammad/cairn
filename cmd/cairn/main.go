@@ -27,7 +27,7 @@ commands:
   route     move decided proposals where their decision puts them; --dry-run prints only
   command   apply the slash commands in a PR comment (--author, --body-file) and print the replies
   bot       bot check|token|comment --repo owner/name: act as the cairn bot App
-  promote   --dry-run: export standing lessons, build the team inbox's digest and print it
+  promote   --dry-run: export lessons, digest, summarize and print the PRs it would open
   version   print the version
   help      print this help
 `
