@@ -126,8 +126,8 @@ func TestPublish(t *testing.T) {
 	if !slices.Equal(repo.labels[1], []string{"auto", "proposals"}) || !slices.Equal(repo.labels[2], []string{"proposals"}) {
 		t.Errorf("labels = %v", repo.labels)
 	}
-	if len(repo.files["promotion/2027-07-01-auto"]) != 2 || len(repo.files["promotion/2027-07-01"]) != 5 {
-		t.Errorf("committed %d auto and %d expert files, want 2 and 5", len(repo.files["promotion/2027-07-01-auto"]),
+	if len(repo.files["promotion/2027-07-01-auto"]) != 3 || len(repo.files["promotion/2027-07-01"]) != 5 {
+		t.Errorf("committed %d auto and %d expert files, want 3 and 5", len(repo.files["promotion/2027-07-01-auto"]),
 			len(repo.files["promotion/2027-07-01"]))
 	}
 	if rec.Tag != "v2027.07.01" || rec.Auto == "" || rec.Expert == "" {

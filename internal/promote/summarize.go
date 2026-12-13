@@ -25,16 +25,21 @@ listed contradiction) as exactly one type:
 - reopen: it argues, with new evidence, against a rejection or supersession in decisions/ (name it in covered_by)
 - resolved: a past conflict that was already settled; nobody still argues for the losing side
 - habit: the agent's own working practice (checking code, writing tests, reporting), not a team convention
-- project_specific: a choice that only applies to one project
+- implementation_detail: a fact about one project's current code (a type, a file layout, a signature, a constant)
+  that states no rule for future work; the code already records it
 Keep one entry per distinct item; merge only items that state the same rule, and list all their supporters. Never
 merge two different versions of a contested thing: each version is its own open_contradiction entry with the same
-title. A rule with one supporting project is still a new_rule if it was stated as binding.
+title. A rule with one supporting project is still a new_rule if it was stated as binding. A choice that binds one
+project's future work (a default, a limit, a layout, a tool and why) is a new_rule for that project, targeted at
+projects/<project>/.
 For every entry:
 - kind: new for a new rule; change or retire when it changes or removes an existing rule (rule_id is that rule's id)
-- rule_id: for new, an id never used in the knowledge, with the prefix of the rules in the target file
+- rule_id: for new, an id never used in the knowledge, with the prefix of the rules in the target file (for a new
+  file, a new short uppercase prefix)
 - title: a short name; text: the rule in one or two sentences, as it would be written
-- target: the existing .md file under company/, teams/<team>/ or projects/<project>/ where the rule belongs;
-  company/ only when it binds every team
+- target: the .md file under company/, teams/<team>/ or projects/<project>/ where the rule belongs: an existing one
+  on the same subject, else a new file named for the subject in that team's or project's folder (never project.md,
+  which describes the project); company/ only when it binds every team
 - tier: mandatory only when breaking it is an incident; recommended for team practice; reference for background
 - supporters: the project tags (project:<id>) behind it
 - conflicts_with: the ids of existing rules (any scope, projects included) this entry would contradict, else []

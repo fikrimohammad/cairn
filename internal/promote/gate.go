@@ -24,7 +24,7 @@ type Item struct {
 
 // Types are the summarizer's classifications.
 var Types = []string{"new_rule", "open_contradiction", "already_covered", "already_decided", "reopen", "resolved",
-	"habit", "project_specific"}
+	"habit", "implementation_detail"}
 
 // RiskTopics are the topics that make an item high risk.
 var RiskTopics = []string{"security", "money", "privacy"}
