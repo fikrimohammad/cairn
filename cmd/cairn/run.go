@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/fikrimohammad/cairn/internal/jsonfile"
 	"github.com/fikrimohammad/cairn/internal/schedule"
+	"github.com/fikrimohammad/cairn/internal/status"
 )
 
 // syncEvery is the release-sync interval (changing it is an ask-first decision in release-sync.md); promotion runs
@@ -80,6 +84,20 @@ func runScheduled(args []string, stdout, stderr io.Writer) int {
 	default:
 		sayf(stderr, "cairn run: CAIRN_SCAN is %q, want weekly or unset\n", s)
 		return 2
+	}
+	for i, j := range jobs { // every run is recorded for cairn status
+		run := j.Run
+		jobs[i].Run = func(ctx context.Context) (string, error) {
+			line, err := run(ctx)
+			rec := status.LastRun{Job: j.Name, At: time.Now(), Line: line}
+			if err != nil {
+				rec.Error = err.Error()
+			}
+			if werr := jsonfile.Write(filepath.Join(env.stateDir, "last-"+j.Name+".json"), rec); werr != nil && err == nil {
+				err = fmt.Errorf("record the run: %w", werr)
+			}
+			return line, err
+		}
 	}
 	schedule.Run(ctx, jobs, stdout)
 	sayf(stdout, "cairn: stopped\n")

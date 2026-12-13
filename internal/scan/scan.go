@@ -117,6 +117,33 @@ func scan(kind string, texts []hindsight.Text) []Hit {
 	return hits
 }
 
+// Key identifies a hit across scans, for the reviewed list.
+func Key(bank string, h Hit) string {
+	return fmt.Sprintf("%s|%s|%s|%d|%s", bank, h.Kind, h.ID, h.Line, h.Label)
+}
+
+// Keys are the report's hits as keys.
+func (r Report) Keys() []string {
+	var out []string
+	for _, b := range r.Banks {
+		for _, h := range b.Hits {
+			out = append(out, Key(b.Bank, h))
+		}
+	}
+	return out
+}
+
+// Unreviewed counts the hits whose key is not in reviewed.
+func (r Report) Unreviewed(reviewed []string) int {
+	n := 0
+	for _, k := range r.Keys() {
+		if !slices.Contains(reviewed, k) {
+			n++
+		}
+	}
+	return n
+}
+
 // Hits counts every bank's hits.
 func (r Report) Hits() int {
 	n := 0

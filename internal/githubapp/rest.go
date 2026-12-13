@@ -109,6 +109,30 @@ func (r *Repo) PullRequest(ctx context.Context, number int) (PullRequest, error)
 	return pr, err
 }
 
+// OpenPR is an open pull request as listed.
+type OpenPR struct {
+	URL     string    `json:"html_url"`
+	Created time.Time `json:"created_at"`
+	Labels  []Label   `json:"labels"`
+}
+
+// Label is a pull request label.
+type Label struct {
+	Name string `json:"name"`
+}
+
+// HasLabel reports whether the PR carries label.
+func (p OpenPR) HasLabel(label string) bool {
+	return slices.Contains(p.Labels, Label{label})
+}
+
+// OpenPullRequests lists the open pull requests (the first 100: a knowledge repo has a handful).
+func (r *Repo) OpenPullRequests(ctx context.Context) ([]OpenPR, error) {
+	var out []OpenPR
+	err := r.do(ctx, "list pull requests", http.MethodGet, "/pulls?state=open&per_page=100", nil, &out)
+	return out, err
+}
+
 // Ref returns the commit a branch points at.
 func (r *Repo) Ref(ctx context.Context, branch string) (string, error) {
 	var out struct {
