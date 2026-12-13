@@ -230,6 +230,13 @@ func (f *Fake) knowledge(w http.ResponseWriter, r *http.Request, seg []string) {
 			list = append(list, map[string]any{"document_id": id, "size_bytes": len(docs[id]), "status": "ready"})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"documents": list, "total": len(ids)})
+	case len(seg) == 3 && seg[1] == "documents" && r.Method == http.MethodGet:
+		text, ok := f.kb[seg[0]][seg[2]]
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "document '" + seg[2] + "' not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"document_id": seg[2], "passages": []map[string]any{{"index": 0, "text": text}}})
 	case len(seg) == 3 && seg[1] == "documents" && r.Method == http.MethodDelete:
 		if _, ok := f.kb[seg[0]][seg[2]]; !ok {
 			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "document '" + seg[2] + "' not found"})
@@ -293,6 +300,30 @@ func (f *Fake) memory(w http.ResponseWriter, r *http.Request, seg []string) {
 			f.mems[seg[0]][m.DocumentID] = m
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"success": true, "bank_id": seg[0], "items_count": len(in.Items), "async": false})
+	case len(seg) == 3 && seg[1] == "memories" && seg[2] == "list" && r.Method == http.MethodGet:
+		ids := sortedKeys(f.mems[seg[0]]) // one fact per memory: fact-<document id>, its content and context
+		lo, hi := f.page(r, len(ids), 1000)
+		items := make([]map[string]any, 0, hi-lo)
+		for _, id := range ids[lo:hi] {
+			m := f.mems[seg[0]][id]
+			items = append(items, map[string]any{"id": "fact-" + id, "text": m.Content, "context": m.Context})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(ids)})
+	case len(seg) == 2 && seg[1] == "documents" && r.Method == http.MethodGet:
+		ids := sortedKeys(f.mems[seg[0]])
+		lo, hi := f.page(r, len(ids), 1000)
+		items := make([]map[string]any, 0, hi-lo)
+		for _, id := range ids[lo:hi] {
+			items = append(items, map[string]any{"id": id})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(ids)})
+	case len(seg) == 3 && seg[1] == "documents" && r.Method == http.MethodGet:
+		m, ok := f.mems[seg[0]][seg[2]]
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"detail": "document '" + seg[2] + "' not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": seg[2], "original_text": m.Content})
 	case len(seg) == 2 && seg[1] == "stats" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, map[string]any{"bank_id": seg[0], "pending_operations": 0, "pending_consolidation": 0})
 	case len(seg) == 2 && seg[1] == "mental-models" && r.Method == http.MethodPost:

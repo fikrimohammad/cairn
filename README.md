@@ -48,7 +48,8 @@ bundle-v2026.12.06.tar.gz: 7 banks, 21 documents, 3 chains
 | `cairn route --root <dir> [--dry-run]` | Move decided proposals to where their decision puts them |
 | `cairn sync [--tag <tag>] [--verify-only]` | Apply the latest release to Hindsight |
 | `cairn promote [--dry-run]` | Turn the week's captured lessons into proposals and open the PRs (`--dry-run` prints them) |
-| `cairn run` | Run `sync` every 10 minutes, and `promote` every Monday at 07:00 when `CAIRN_PROMOTE=weekly`, until stopped |
+| `cairn scan [--bank <bank>]...` | Scan banks for secrets and contact details (default: the personal bank and every `org-` bank); prints labels and ids, never values |
+| `cairn run` | Run `sync` every 10 minutes, `scan` every Monday at 06:30 when `CAIRN_SCAN=weekly`, and `promote` every Monday at 07:00 when `CAIRN_PROMOTE=weekly`, until stopped |
 
 ## The knowledge repo
 

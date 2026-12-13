@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/fikrimohammad/cairn/internal/jsonfile"
 )
 
 // applied is /cairn/state/applied.json: what the last verified apply installed.
@@ -54,30 +56,9 @@ func (s *Syncer) record(t target) error {
 	if s.Now != nil {
 		now = s.Now
 	}
-	if err := writeJSON(filepath.Join(s.StateDir, "manifest.json"), state{Tag: t.Tag, Commit: t.Commit, Expected: e}); err != nil {
+	if err := jsonfile.Write(filepath.Join(s.StateDir, "manifest.json"), state{Tag: t.Tag, Commit: t.Commit, Expected: e}); err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(s.StateDir, "applied.json"), applied{Tag: t.Tag, Commit: t.Commit,
+	return jsonfile.Write(filepath.Join(s.StateDir, "applied.json"), applied{Tag: t.Tag, Commit: t.Commit,
 		AppliedAt: now().UTC(), Banks: len(e.Docs), Documents: docs, Chains: len(e.Chains)})
-}
-
-// writeJSON writes v to path through a temporary file and a rename, so a crash never leaves half a file.
-func writeJSON(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }
