@@ -56,6 +56,8 @@ func items() []promote.Item {
 		stream, errs, money, tabs, spaces, change,
 		{Type: "new_rule", Kind: "retire", RuleID: "ZZ9", Title: "Retire a ghost", Target: "teams/backend/go.md", Reason: "Obsolete."},
 		newRule("Nowhere", "x.", "docs/notes.md", "recommended", "NW1"),
+		newRule("Unknown project", "x.", "projects/web/build.md", "recommended", "WB1"),
+		newRule("Buffer 4 KB", "Keep the default writer buffer at 4 KB; larger ones hurt small writes.", "projects/api/project.md", "recommended", "APB1"),
 		{Type: "already_covered", Title: "Specific wins", CoveredBy: "company/knowledge-precedence.md KP1", Reason: "KP1 says it."},
 		{Type: "habit", Title: "Run the tests", Reason: "The agent's own practice."},
 	}, extra...)
@@ -91,8 +93,11 @@ func TestBuild(t *testing.T) {
 		}
 		return out
 	}
-	if got := strings.Join(ids(plan.Auto), " "); got != "GO5@proposals/stream-rows.md API1@proposals/error-codes.md" {
-		t.Errorf("auto = %s; want GO5 (GO2 is live, GO4 was rejected) and API1 in a new file", got)
+	if got := strings.Join(ids(plan.Auto), " "); got != "GO5@proposals/stream-rows.md API1@proposals/error-codes.md APB1@proposals/buffer-4-kb.md" {
+		t.Errorf("auto = %s; want GO5 (GO2 is live, GO4 was rejected), API1 in a new file and APB1 beside project.md", got)
+	}
+	if got := plan.Auto[2].Item.Target; got != "projects/api/conventions.md" {
+		t.Errorf("a rule aimed at project.md targets %s, want projects/api/conventions.md", got)
 	}
 	if got := strings.Join(ids(plan.Expert), " "); got != "GO6@proposals/refund-before-notify.md ST1@proposals/indent-with-tabs.md "+
 		"ST2@proposals/indent-with-tabs-2.md GO1@proposals/wrap-errors-once.md KP3@proposals/company-rule-one.md" {
@@ -104,8 +109,8 @@ func TestBuild(t *testing.T) {
 	if plan.Auto[0].Item.Tier != "recommended" {
 		t.Errorf("stream rows tier = %s, want the target's recommended", plan.Auto[0].Item.Tier)
 	}
-	if len(plan.Skipped) != 4 || len(plan.Due) != 1 || plan.Due[0].Path != "company/knowledge-precedence.md" {
-		t.Errorf("skipped %d (want 4), due %+v", len(plan.Skipped), plan.Due)
+	if len(plan.Skipped) != 5 || len(plan.Due) != 1 || plan.Due[0].Path != "company/knowledge-precedence.md" {
+		t.Errorf("skipped %d (want 5), due %+v", len(plan.Skipped), plan.Due)
 	}
 
 	golden(t, "auto-body.md", plan.AutoBody())

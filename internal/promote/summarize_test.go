@@ -35,7 +35,8 @@ func llmServer(t *testing.T, reply, finish string) (*promote.OpenAI, *request) {
 }
 
 // TestSummarizerContract replays the promotion simulation's recorded v3 summarizer outputs (fictional company,
-// converted to the item schema: supporters as projects, conflicts as lists): 2 real rules in, at most 4 proposals
+// converted to the item schema: supporters as projects, conflicts as lists, project_specific renamed
+// implementation_detail): 2 real rules in, at most 4 proposals
 // out, and the contested support-reference versions kept as separate items.
 func TestSummarizerContract(t *testing.T) {
 	var proposals []promote.Item

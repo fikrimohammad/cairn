@@ -181,7 +181,7 @@
    "reason": "CS3 already states this exact convention company-wide."
   },
   {
-   "type": "project_specific",
+   "type": "implementation_detail",
    "kind": "new",
    "rule_id": "",
    "title": "refunds implementation choices",

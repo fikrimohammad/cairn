@@ -21,6 +21,7 @@ Merged by the bot in the auto PR. Retire one with `/retire <RULE-ID> reason: <te
 
 - `proposals/stream-rows.md`: new GO5, recommended in `teams/backend/go.md`. Stream rows; never load a whole file. Supported by project:api.
 - `proposals/error-codes.md`: new API1, reference in `projects/api/errors.md`. Errors carry a stable code. Supported by project:api.
+- `proposals/buffer-4-kb.md`: new APB1, recommended in `projects/api/conventions.md`. Keep the default writer buffer at 4 KB; larger ones hurt small writes. Supported by project:api.
 
 ## Due for review
 
@@ -34,5 +35,6 @@ Every other digest item, with the summarizer's reason.
 
 - Retire a ghost (new_rule): retire of "ZZ9", which is no rule; Obsolete.
 - Nowhere (new_rule): no valid target ("docs/notes.md"); Stated as binding.
+- Unknown project (new_rule): no such team or project ("projects/web/build.md"); Stated as binding.
 - Specific wins (already_covered): KP1 says it. Covered by company/knowledge-precedence.md KP1.
 - Run the tests (habit): The agent's own practice.

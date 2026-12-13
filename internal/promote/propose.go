@@ -2,6 +2,7 @@ package promote
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -52,10 +53,12 @@ var idParts = regexp.MustCompile(`^([A-Z][A-Z0-9]*?-?)(\d+)$`)
 // any other), gates every proposal, caps the expert PR and lists the mandatory documents due for review.
 func Build(t *knowledge.Tree, items []Item, today time.Time) Plan {
 	docs := map[string]knowledge.Doc{}
+	dirs := map[string]bool{} // folders holding a document: the teams and projects that exist
 	live := map[string]bool{}
 	next := map[string]int{} // id prefix → highest number used
 	for _, d := range t.Docs {
 		docs[d.Path] = d
+		dirs[path.Dir(d.Path)] = true
 		ids := []string{d.Front.RuleID}
 		if d.Folder != knowledge.Decision {
 			ids = nil
@@ -84,7 +87,14 @@ func Build(t *knowledge.Tree, items []Item, today time.Time) Plan {
 			plan.Skipped = append(plan.Skipped, Skipped{it, fmt.Sprintf("no valid target (%q); %s", it.Target, it.Reason)})
 			continue
 		}
+		if path.Base(it.Target) == "project.md" { // describes the project; its rules go in a file beside it
+			it.Target = path.Join(path.Dir(it.Target), "conventions.md")
+		}
 		target, exists := docs[it.Target]
+		if !exists && !dirs[path.Dir(it.Target)] {
+			plan.Skipped = append(plan.Skipped, Skipped{it, fmt.Sprintf("no such team or project (%q); %s", it.Target, it.Reason)})
+			continue
+		}
 		if exists {
 			it.Tier = target.Front.Tier
 		}
