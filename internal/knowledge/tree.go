@@ -3,6 +3,7 @@ package knowledge
 import (
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -67,6 +68,29 @@ func (t *Tree) ProjectFile(p string) (Doc, bool) {
 		}
 	}
 	return Doc{}, false
+}
+
+// RepoDocs returns the documents whose rules apply to repo ("owner/name"): the company's, the teams' of the project
+// that lists repo, and that project's; ok is false when no project lists repo.
+func (t *Tree) RepoDocs(repo string) (docs []Doc, ok bool) {
+	project := ""
+	var teams []string
+	for _, id := range t.Projects() {
+		pf, _ := t.ProjectFile(id)
+		if slices.Contains(pf.Front.Repos, repo) {
+			project, teams = id, pf.Front.Teams
+		}
+	}
+	if project == "" {
+		return nil, false
+	}
+	for _, d := range t.Docs {
+		team, isTeam := strings.CutPrefix(d.Scope, "team:")
+		if d.Scope == "company" || d.Scope == "project:"+project || isTeam && slices.Contains(teams, team) {
+			docs = append(docs, d)
+		}
+	}
+	return docs, true
 }
 
 func (t *Tree) scopeIDs(f Folder, prefix string) []string {
