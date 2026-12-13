@@ -36,28 +36,22 @@ type Rule struct {
 
 // Rules returns every rule that applies to repo: the company's, its project's teams', and its project's.
 func Rules(t *knowledge.Tree, repo string) ([]Rule, error) {
-	project := ""
-	var teams []string
-	for _, id := range t.Projects() {
-		pf, _ := t.ProjectFile(id)
-		if slices.Contains(pf.Front.Repos, repo) {
-			project, teams = id, pf.Front.Teams
-		}
-	}
-	if project == "" {
+	docs, ok := t.RepoDocs(repo)
+	if !ok {
 		return nil, fmt.Errorf("no project lists %s", repo)
 	}
 	var out []Rule
-	for _, d := range t.Docs {
-		team, isTeam := strings.CutPrefix(d.Scope, "team:")
-		if d.Scope != "company" && d.Scope != "project:"+project && (!isTeam || !slices.Contains(teams, team)) {
-			continue
-		}
+	for _, d := range docs {
 		for _, r := range d.Rules {
-			out = append(out, Rule{ID: r.ID, Tier: d.Front.Tier, Text: strings.TrimPrefix(strings.Join(strings.Fields(r.Text), " "), "- ")})
+			out = append(out, Rule{ID: r.ID, Tier: d.Front.Tier, Text: OneLine(r.Text)})
 		}
 	}
 	return out, nil
+}
+
+// OneLine is a rule bullet as one line, without its "- ".
+func OneLine(text string) string {
+	return strings.TrimPrefix(strings.Join(strings.Fields(text), " "), "- ")
 }
 
 const judgePrompt = `You review one change an AI coding agent made to a repository, against the team's written rules.
