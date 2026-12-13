@@ -31,8 +31,9 @@ type Client struct {
 
 // Release is a published release and its assets.
 type Release struct {
-	Tag    string  `json:"tag_name"`
-	Assets []Asset `json:"assets"`
+	Tag         string    `json:"tag_name"`
+	PublishedAt time.Time `json:"published_at"`
+	Assets      []Asset   `json:"assets"`
 }
 
 // Asset is one file attached to a release.

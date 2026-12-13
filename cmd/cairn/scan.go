@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -26,6 +28,7 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		banks = append(banks, b)
 		return nil
 	})
+	reviewed := fs.Bool("reviewed", false, "mark every hit of the last scan as reviewed by the engineer, then exit")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -33,6 +36,15 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		sayf(stderr, "cairn scan: %v\n", err)
 		return 2
+	}
+	if *reviewed {
+		n, err := env.markReviewed()
+		if err != nil {
+			sayf(stderr, "cairn scan --reviewed: %v\n", err)
+			return 1
+		}
+		sayf(stdout, "marked %d hits of the last scan as reviewed\n", n)
+		return 0
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -66,4 +78,27 @@ func personalBank() string {
 		return b
 	}
 	return "claude-code"
+}
+
+// markReviewed adds the last scan's hits to scan-reviewed.json, which cairn status subtracts from them.
+func (e syncEnv) markReviewed() (int, error) {
+	var r scan.Report
+	var reviewed []string
+	if err := e.readState("scan.json", &r); err != nil {
+		return 0, err
+	}
+	if len(r.Banks) == 0 {
+		return 0, errors.New("no scan recorded")
+	}
+	if err := e.readState("scan-reviewed.json", &reviewed); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, k := range r.Keys() {
+		if !slices.Contains(reviewed, k) {
+			reviewed = append(reviewed, k)
+			n++
+		}
+	}
+	return n, jsonfile.Write(filepath.Join(e.stateDir, "scan-reviewed.json"), reviewed)
 }
