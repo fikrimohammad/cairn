@@ -3,7 +3,6 @@ package releasesync
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -115,35 +114,27 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// RepoTagPrefix starts the tag that marks a knowledge document as applying to a repo: "repo:owner/name". A
-// session-start hook reads a repo's rules from Hindsight by this tag, so which rules apply where is decided here, by
-// the release, and not by the reader.
+// RepoTagPrefix starts the tag on a project's project.md naming one of its repos: "repo:owner/name". Only project.md
+// is tagged: the banks are the scopes (org-company, org-team-<t>, org-project-<p>), so a reader finds a repo's
+// project by this tag, reads its teams from that project.md, and takes those banks whole. Adding a repo or a project
+// re-tags nothing else.
 const RepoTagPrefix = "repo:"
 
-// repoTags returns, per "bank/document id", a tag for every repo the document applies to: the company's documents
-// to every project's repos, a team's to the repos of the projects listing the team, a project's to its own.
+// repoTags returns, per "bank/document id", the repo tags of each project's project.md.
 func repoTags(t target) map[string][]string {
-	tree := &knowledge.Tree{}
-	for _, docs := range t.Docs {
-		for id, text := range docs {
-			if d, err := knowledge.ParseDoc(strings.ReplaceAll(id, "__", "/"), []byte(text)); err == nil {
-				tree.Docs = append(tree.Docs, d)
-			}
-		}
-	}
-	repos := map[string]bool{}
-	for _, p := range tree.Projects() {
-		pf, _ := tree.ProjectFile(p)
-		for _, r := range pf.Front.Repos {
-			repos[r] = true
-		}
-	}
 	out := map[string][]string{}
-	for _, r := range slices.Sorted(maps.Keys(repos)) {
-		docs, _ := tree.RepoDocs(r)
-		for _, d := range docs {
-			k := knowledge.BankFor(d) + "/" + knowledge.DocID(d.Path)
-			out[k] = append(out[k], RepoTagPrefix+r)
+	for bank, docs := range t.Docs {
+		for id, text := range docs {
+			if !strings.HasSuffix(id, "__project.md") {
+				continue
+			}
+			d, err := knowledge.ParseDoc(strings.ReplaceAll(id, "__", "/"), []byte(text))
+			if err != nil || d.Folder != knowledge.Project {
+				continue
+			}
+			for _, r := range d.Front.Repos {
+				out[bank+"/"+id] = append(out[bank+"/"+id], RepoTagPrefix+r)
+			}
 		}
 	}
 	return out

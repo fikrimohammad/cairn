@@ -156,8 +156,9 @@ func TestFirstApplyThenUpToDate(t *testing.T) {
 	e.assertUntouched(t)
 }
 
-// TestRepoTags: every document is tagged with the repos it applies to, so a reader can ask Hindsight for one repo's
-// rules; a second sync of the same release finds the tags unchanged.
+// TestRepoTags: only a project's project.md carries its repos as tags, so a reader can find a repo's project; the
+// company, team and other project documents carry none (their bank is their scope). A second sync of the same
+// documents finds the tags unchanged.
 func TestRepoTags(t *testing.T) {
 	e := newEnv(t)
 	fsys := tree()
@@ -170,10 +171,10 @@ func TestRepoTags(t *testing.T) {
 		bank, id string
 		want     []string
 	}{
-		{"org-company", "company__knowledge-precedence.md", []string{"repo:owner/api", "repo:owner/web"}},
-		{"org-team-backend", "teams__backend__go.md", []string{"repo:owner/api", "repo:owner/web"}},
-		{"org-team-frontend", "teams__frontend__ui.md", nil}, // no project lists the frontend team
-		{"org-project-api", "projects__api__limits.md", []string{"repo:owner/api"}},
+		{"org-company", "company__knowledge-precedence.md", nil},
+		{"org-team-backend", "teams__backend__go.md", nil},
+		{"org-project-api", "projects__api__limits.md", nil},
+		{"org-project-api", "projects__api__project.md", []string{"repo:owner/api"}},
 		{"org-project-web", "projects__web__project.md", []string{"repo:owner/web"}},
 	} {
 		if got := e.hs.Tags(c.bank, c.id); !slices.Equal(got, c.want) {
@@ -197,11 +198,10 @@ func TestNewReleaseRemovesWhatItDropped(t *testing.T) {
 	next["company/extra.md"] = &fstest.MapFile{Data: []byte("---\ntier: recommended\ndecided: 2026-12-05\n---\n\n- EX1. New.\n")}
 	e.gh.Publish("v2026.12.05", bundle(t, next, "v2026.12.05"))
 
-	// The new document, plus the company and team documents whose repo tags lost owner/web; only api's
-	// project.md is unchanged.
+	// Only the new document: dropping a project re-tags nothing else.
 	res := e.sync(t, "")
-	if res.Outcome != Applied || res.Ingested != 3 || res.Unchanged != 1 {
-		t.Errorf("Sync() = %+v, want 3 ingested and 1 unchanged", res)
+	if res.Outcome != Applied || res.Ingested != 1 || res.Unchanged != 3 {
+		t.Errorf("Sync() = %+v, want 1 ingested and 3 unchanged", res)
 	}
 	if slices.Contains(e.hs.KnowledgeBankIDs(), "org-project-web") {
 		t.Error("the removed project's bank is still there")
@@ -229,7 +229,7 @@ func TestDriftRepair(t *testing.T) {
 	e.hs.PutDocument("org-company", "company__stray.md", "stray")
 	e.hs.PutDocument("org-stray", "x.md", "x")
 	e.hs.PutInstructions("org-chain-stray", "x")
-	e.hs.SetTags("org-team-backend", "teams__backend__go.md", []string{"repo:owner/api"}) // owner/web dropped by hand
+	e.hs.SetTags("org-project-web", "projects__web__project.md", nil) // its repo tag removed by hand
 
 	if _, drift, err := e.s.VerifyOnly(t.Context()); err == nil || len(drift) != 6 {
 		t.Errorf("VerifyOnly() = %v, %v; want 6 differences", drift, err)
@@ -250,7 +250,7 @@ func TestStateFromBeforeRepoTags(t *testing.T) {
 	e := newEnv(t)
 	e.gh.Publish("v2026.12.04", bundle(t, tree(), "v2026.12.04"))
 	e.sync(t, "")
-	e.hs.SetTags("org-company", "company__knowledge-precedence.md", nil) // documents an older cairn ingested
+	e.hs.SetTags("org-project-api", "projects__api__project.md", nil) // documents an older cairn ingested
 	path := filepath.Join(e.s.StateDir, "manifest.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -269,7 +269,7 @@ func TestStateFromBeforeRepoTags(t *testing.T) {
 	if res := e.sync(t, ""); res.Outcome != DriftRepaired {
 		t.Errorf("Sync() = %+v, want drift repaired", res)
 	}
-	if got := e.hs.Tags("org-company", "company__knowledge-precedence.md"); !slices.Equal(got, []string{"repo:owner/api", "repo:owner/web"}) {
+	if got := e.hs.Tags("org-project-api", "projects__api__project.md"); !slices.Equal(got, []string{"repo:owner/api"}) {
 		t.Errorf("tags after the repair = %v", got)
 	}
 	if res, _, err := e.s.VerifyOnly(t.Context()); err != nil || res.Outcome != Verified {
