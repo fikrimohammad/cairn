@@ -244,36 +244,48 @@ func TestDriftRepair(t *testing.T) {
 	e.assertUntouched(t)
 }
 
-// TestStateFromBeforeRepoTags: a release applied by a cairn that didn't tag documents is re-applied, so its
-// documents get their repo tags without waiting for a new release.
-func TestStateFromBeforeRepoTags(t *testing.T) {
-	e := newEnv(t)
-	e.gh.Publish("v2026.12.04", bundle(t, tree(), "v2026.12.04"))
-	e.sync(t, "")
-	e.hs.SetTags("org-project-api", "projects__api__project.md", nil) // documents an older cairn ingested
-	path := filepath.Join(e.s.StateDir, "manifest.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var st state
-	if err := json.Unmarshal(data, &st); err != nil {
-		t.Fatal(err)
-	}
-	st.Expected.Tags = nil // the state an older cairn wrote: no "tags" key reads back as nil
-	data, _ = json.Marshal(st)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+// TestStateFromAnOlderTagScheme: a release applied by a cairn that tagged differently is re-applied once, even though
+// Hindsight matches what that cairn expected: once with no tags at all (scheme 0), once with the old tags (scheme 1).
+func TestStateFromAnOlderTagScheme(t *testing.T) {
+	for _, old := range []struct {
+		scheme  int
+		company []string // the tags the older cairn put on a company document
+	}{{0, nil}, {1, []string{"repo:owner/api", "repo:owner/web"}}} {
+		e := newEnv(t)
+		e.gh.Publish("v2026.12.04", bundle(t, tree(), "v2026.12.04"))
+		e.sync(t, "")
+		e.hs.SetTags("org-company", "company__knowledge-precedence.md", old.company)
+		if old.scheme == 0 {
+			e.hs.SetTags("org-project-api", "projects__api__project.md", nil)
+		}
+		path := filepath.Join(e.s.StateDir, "manifest.json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st state
+		if err := json.Unmarshal(data, &st); err != nil {
+			t.Fatal(err)
+		}
+		st.Expected.Scheme = old.scheme // what that cairn recorded: its tags matched Hindsight
+		st.Expected.Tags = map[string][]string{"org-company/company__knowledge-precedence.md": old.company}
+		data, _ = json.Marshal(st)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
 
-	if res := e.sync(t, ""); res.Outcome != DriftRepaired {
-		t.Errorf("Sync() = %+v, want drift repaired", res)
-	}
-	if got := e.hs.Tags("org-project-api", "projects__api__project.md"); !slices.Equal(got, []string{"repo:owner/api"}) {
-		t.Errorf("tags after the repair = %v", got)
-	}
-	if res, _, err := e.s.VerifyOnly(t.Context()); err != nil || res.Outcome != Verified {
-		t.Errorf("VerifyOnly() after repair = %+v, %v", res, err)
+		if res := e.sync(t, ""); res.Outcome != DriftRepaired {
+			t.Errorf("scheme %d: Sync() = %+v, want drift repaired", old.scheme, res)
+		}
+		if got := e.hs.Tags("org-company", "company__knowledge-precedence.md"); len(got) != 0 {
+			t.Errorf("scheme %d: the company document is still tagged %v", old.scheme, got)
+		}
+		if got := e.hs.Tags("org-project-api", "projects__api__project.md"); !slices.Equal(got, []string{"repo:owner/api"}) {
+			t.Errorf("scheme %d: project.md is tagged %v", old.scheme, got)
+		}
+		if res, _, err := e.s.VerifyOnly(t.Context()); err != nil || res.Outcome != Verified {
+			t.Errorf("scheme %d: VerifyOnly() after repair = %+v, %v", old.scheme, res, err)
+		}
 	}
 }
 

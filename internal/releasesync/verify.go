@@ -13,12 +13,18 @@ import (
 // compared by id, size and repo tags.
 type expected struct {
 	Docs   map[string]map[string]int `json:"docs"`   // knowledge bank → document id → UTF-8 byte length
-	Tags   map[string][]string       `json:"tags"`   // "bank/document id" → repo tags; nil in a state from before them
+	Tags   map[string][]string       `json:"tags"`   // "bank/document id" → repo tags
+	Scheme int                       `json:"scheme"` // the tagScheme that derived Tags; 0 in a state from before it
 	Chains map[string]string         `json:"chains"` // chain bank → pinned text
 }
 
+// tagScheme numbers how repoTags derives tags from a release. Bump it whenever that changes: an applied release
+// whose expectation has another number is then re-applied once, since Hindsight would still match the old tags.
+// 1: every document tagged with each repo it applies to (#23); 2: only project.md, with its repos (#24).
+const tagScheme = 2
+
 func (t target) expected() expected {
-	e := expected{Docs: map[string]map[string]int{}, Tags: repoTags(t), Chains: t.Chains}
+	e := expected{Docs: map[string]map[string]int{}, Tags: repoTags(t), Scheme: tagScheme, Chains: t.Chains}
 	for bank, docs := range t.Docs {
 		e.Docs[bank] = map[string]int{}
 		for id, text := range docs {
@@ -32,8 +38,8 @@ func (t target) expected() expected {
 func (s *Syncer) verify(ctx context.Context, e expected) ([]string, error) {
 	var drift []string
 	add := func(format string, a ...any) { drift = append(drift, fmt.Sprintf(format, a...)) }
-	if e.Tags == nil {
-		add("the applied release was synced before documents carried repo tags")
+	if e.Scheme != tagScheme {
+		add("the applied release was tagged by a cairn with tag scheme %d; this one uses %d", e.Scheme, tagScheme)
 	}
 
 	kbanks, err := s.Hindsight.KnowledgeBanks(ctx)
@@ -63,7 +69,7 @@ func (s *Syncer) verify(ctx context.Context, e expected) ([]string, error) {
 				add("%s/%s is not in the release", bank, d.ID)
 			case d.SizeBytes != size:
 				add("%s/%s is %d bytes, the release has %d", bank, d.ID, d.SizeBytes, size)
-			case e.Tags != nil && !sameSet(d.Tags, e.Tags[bank+"/"+d.ID]):
+			case e.Scheme == tagScheme && !sameSet(d.Tags, e.Tags[bank+"/"+d.ID]):
 				add("%s/%s is tagged %v, the release has %v", bank, d.ID, d.Tags, e.Tags[bank+"/"+d.ID])
 			}
 		}
