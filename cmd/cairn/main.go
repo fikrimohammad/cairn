@@ -28,6 +28,7 @@ commands:
   command   apply the slash commands in a PR comment (--author, --body-file) and print the replies
   bot       bot check|token|comment|tag --repo owner/name: act as the cairn bot App
   promote   run the weekly promotion now; --dry-run prints the PRs it would open and opens nothing
+  report    replay --dir D [--unblind]: judge an A/B replay's diffs against the rules; then unblind the corrected file
   scan      [--bank B]...: scan the banks for secrets and contact details; reports labels and ids, never values;
             --reviewed marks the last scan's hits as reviewed by the engineer
   status    one screen: release, sync, promotion, proposals PRs, scan, Hindsight; "!" needs the engineer
@@ -45,6 +46,7 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"bot":      runBot,
 	"command":  runCommand,
 	"promote":  runPromote,
+	"report":   runReport,
 	"scan":     runScan,
 	"status":   runStatus,
 	"version": func(_ []string, stdout, _ io.Writer) int {
