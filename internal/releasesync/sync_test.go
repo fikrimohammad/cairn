@@ -156,6 +156,37 @@ func TestFirstApplyThenUpToDate(t *testing.T) {
 	e.assertUntouched(t)
 }
 
+// TestRepoTags: every document is tagged with the repos it applies to, so a reader can ask Hindsight for one repo's
+// rules; a second sync of the same release finds the tags unchanged.
+func TestRepoTags(t *testing.T) {
+	e := newEnv(t)
+	fsys := tree()
+	fsys["teams/frontend/ui.md"] = &fstest.MapFile{Data: []byte("---\ntier: recommended\ndecided: 2026-12-04\n---\n\n- UI1. Semantic HTML.\n")}
+	fsys["projects/api/limits.md"] = &fstest.MapFile{Data: []byte("---\ntier: recommended\ndecided: 2026-12-04\n---\n\n- APL1. Page size at most 100.\n")}
+	e.gh.Publish("v2026.12.04", bundle(t, fsys, "v2026.12.04"))
+	e.sync(t, "")
+
+	for _, c := range []struct {
+		bank, id string
+		want     []string
+	}{
+		{"org-company", "company__knowledge-precedence.md", []string{"repo:owner/api", "repo:owner/web"}},
+		{"org-team-backend", "teams__backend__go.md", []string{"repo:owner/api", "repo:owner/web"}},
+		{"org-team-frontend", "teams__frontend__ui.md", nil}, // no project lists the frontend team
+		{"org-project-api", "projects__api__limits.md", []string{"repo:owner/api"}},
+		{"org-project-web", "projects__web__project.md", []string{"repo:owner/web"}},
+	} {
+		if got := e.hs.Tags(c.bank, c.id); !slices.Equal(got, c.want) {
+			t.Errorf("tags of %s/%s = %v, want %v", c.bank, c.id, got, c.want)
+		}
+	}
+	// The same documents under a new tag go through ingest again: same text, same tags, so all unchanged.
+	e.gh.Publish("v2026.12.05", bundle(t, fsys, "v2026.12.05"))
+	if res := e.sync(t, ""); res.Outcome != Applied || res.Ingested != 0 || res.Unchanged != 6 {
+		t.Errorf("Sync() of the same documents = %+v, want 0 ingested and 6 unchanged", res)
+	}
+}
+
 func TestNewReleaseRemovesWhatItDropped(t *testing.T) {
 	e := newEnv(t)
 	e.gh.Publish("v2026.12.04", bundle(t, tree(), "v2026.12.04"))
@@ -166,9 +197,11 @@ func TestNewReleaseRemovesWhatItDropped(t *testing.T) {
 	next["company/extra.md"] = &fstest.MapFile{Data: []byte("---\ntier: recommended\ndecided: 2026-12-05\n---\n\n- EX1. New.\n")}
 	e.gh.Publish("v2026.12.05", bundle(t, next, "v2026.12.05"))
 
+	// The new document, plus the company and team documents whose repo tags lost owner/web; only api's
+	// project.md is unchanged.
 	res := e.sync(t, "")
-	if res.Outcome != Applied || res.Ingested != 1 || res.Unchanged != 3 {
-		t.Errorf("Sync() = %+v, want 1 ingested and 3 unchanged", res)
+	if res.Outcome != Applied || res.Ingested != 3 || res.Unchanged != 1 {
+		t.Errorf("Sync() = %+v, want 3 ingested and 1 unchanged", res)
 	}
 	if slices.Contains(e.hs.KnowledgeBankIDs(), "org-project-web") {
 		t.Error("the removed project's bank is still there")
@@ -196,9 +229,10 @@ func TestDriftRepair(t *testing.T) {
 	e.hs.PutDocument("org-company", "company__stray.md", "stray")
 	e.hs.PutDocument("org-stray", "x.md", "x")
 	e.hs.PutInstructions("org-chain-stray", "x")
+	e.hs.SetTags("org-team-backend", "teams__backend__go.md", []string{"repo:owner/api"}) // owner/web dropped by hand
 
-	if _, drift, err := e.s.VerifyOnly(t.Context()); err == nil || len(drift) != 5 {
-		t.Errorf("VerifyOnly() = %v, %v; want 5 differences", drift, err)
+	if _, drift, err := e.s.VerifyOnly(t.Context()); err == nil || len(drift) != 6 {
+		t.Errorf("VerifyOnly() = %v, %v; want 6 differences", drift, err)
 	}
 	res := e.sync(t, "")
 	if res.Outcome != DriftRepaired {
@@ -208,6 +242,39 @@ func TestDriftRepair(t *testing.T) {
 		t.Errorf("VerifyOnly() after repair = %+v, %v", res, err)
 	}
 	e.assertUntouched(t)
+}
+
+// TestStateFromBeforeRepoTags: a release applied by a cairn that didn't tag documents is re-applied, so its
+// documents get their repo tags without waiting for a new release.
+func TestStateFromBeforeRepoTags(t *testing.T) {
+	e := newEnv(t)
+	e.gh.Publish("v2026.12.04", bundle(t, tree(), "v2026.12.04"))
+	e.sync(t, "")
+	e.hs.SetTags("org-company", "company__knowledge-precedence.md", nil) // documents an older cairn ingested
+	path := filepath.Join(e.s.StateDir, "manifest.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st state
+	if err := json.Unmarshal(data, &st); err != nil {
+		t.Fatal(err)
+	}
+	st.Expected.Tags = nil // the state an older cairn wrote: no "tags" key reads back as nil
+	data, _ = json.Marshal(st)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if res := e.sync(t, ""); res.Outcome != DriftRepaired {
+		t.Errorf("Sync() = %+v, want drift repaired", res)
+	}
+	if got := e.hs.Tags("org-company", "company__knowledge-precedence.md"); !slices.Equal(got, []string{"repo:owner/api", "repo:owner/web"}) {
+		t.Errorf("tags after the repair = %v", got)
+	}
+	if res, _, err := e.s.VerifyOnly(t.Context()); err != nil || res.Outcome != Verified {
+		t.Errorf("VerifyOnly() after repair = %+v, %v", res, err)
+	}
 }
 
 func TestBadBundlesStopBeforeHindsight(t *testing.T) {
