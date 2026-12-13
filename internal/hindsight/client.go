@@ -52,16 +52,18 @@ func IsNotFound(err error) bool {
 
 // Document is a knowledge-bank document as listed by Hindsight.
 type Document struct {
-	ID        string `json:"document_id"`
-	SizeBytes int    `json:"size_bytes"`
-	Status    string `json:"status"`
+	ID        string   `json:"document_id"`
+	SizeBytes int      `json:"size_bytes"`
+	Status    string   `json:"status"`
+	Tags      []string `json:"tags"`
 }
 
 // IngestItem is one text document to ingest.
 type IngestItem struct {
-	DocumentID string `json:"document_id"`
-	Filename   string `json:"filename"`
-	Text       string `json:"text"`
+	DocumentID string   `json:"document_id"`
+	Filename   string   `json:"filename"`
+	Text       string   `json:"text"`
+	Tags       []string `json:"tags,omitempty"`
 }
 
 // IngestResult lists the ingested documents and those Hindsight found identical to what it stores.

@@ -26,6 +26,7 @@ type Fake struct {
 
 	mu     sync.Mutex
 	kb     map[string]map[string]string       // knowledge bank → document id → text
+	tags   map[string][]string                // "knowledge bank/document id" → tags
 	mem    map[string]*string                 // memory bank → MCP server instructions (nil: none set)
 	mems   map[string]map[string]Memory       // memory bank → document id → memory
 	models map[string]map[string]*MentalModel // memory bank → mental model id → model
@@ -36,7 +37,7 @@ type Fake struct {
 
 // NewFake starts a fake that accepts only key. Close it when done.
 func NewFake(key string) *Fake {
-	f := &Fake{key: key, pageSize: 0, kb: map[string]map[string]string{}, mem: map[string]*string{}, fail: map[string]int{},
+	f := &Fake{key: key, pageSize: 0, kb: map[string]map[string]string{}, tags: map[string][]string{}, mem: map[string]*string{}, fail: map[string]int{},
 		mems: map[string]map[string]Memory{}, models: map[string]map[string]*MentalModel{}, ops: map[string]string{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	f.URL = f.srv.URL
@@ -103,6 +104,20 @@ func (f *Fake) PutDocument(bank, id, text string) {
 		f.kb[bank] = map[string]string{}
 	}
 	f.kb[bank][id] = text
+}
+
+// Tags returns a knowledge-bank document's tags.
+func (f *Fake) Tags(bank, id string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.tags[bank+"/"+id])
+}
+
+// SetTags replaces a knowledge-bank document's tags, as if someone had changed them by hand.
+func (f *Fake) SetTags(bank, id string, tags []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tags[bank+"/"+id] = tags
 }
 
 // Document returns a stored document's text.
@@ -223,11 +238,19 @@ func (f *Fake) knowledge(w http.ResponseWriter, r *http.Request, seg []string) {
 		writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 	case len(seg) == 2 && seg[1] == "documents" && r.Method == http.MethodGet:
 		docs := f.kb[seg[0]]
-		ids := sortedKeys(docs)
+		var ids []string
+		for _, id := range sortedKeys(docs) { // ?tags=: any of them, as Hindsight's "tags && $n"
+			if want := r.URL.Query()["tags"]; len(want) == 0 || slices.ContainsFunc(want, func(t string) bool {
+				return slices.Contains(f.tags[seg[0]+"/"+id], t)
+			}) {
+				ids = append(ids, id)
+			}
+		}
 		lo, hi := f.page(r, len(ids), 500)
 		list := make([]map[string]any, 0, hi-lo)
 		for _, id := range ids[lo:hi] {
-			list = append(list, map[string]any{"document_id": id, "size_bytes": len(docs[id]), "status": "ready"})
+			list = append(list, map[string]any{"document_id": id, "size_bytes": len(docs[id]), "status": "ready",
+				"tags": f.tags[seg[0]+"/"+id]})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"documents": list, "total": len(ids)})
 	case len(seg) == 3 && seg[1] == "documents" && r.Method == http.MethodGet:
@@ -254,10 +277,13 @@ func (f *Fake) knowledge(w http.ResponseWriter, r *http.Request, seg []string) {
 		}
 		var out IngestResult
 		for _, it := range in.Items {
-			if old, ok := f.kb[seg[0]][it.DocumentID]; ok && old == it.Text {
+			// Unchanged only when the text and the set of tags are both the same, as Hindsight 1.3.0.
+			k := seg[0] + "/" + it.DocumentID
+			if old, ok := f.kb[seg[0]][it.DocumentID]; ok && old == it.Text && sameSet(f.tags[k], it.Tags) {
 				out.Unchanged = append(out.Unchanged, it.DocumentID)
 			}
 			f.kb[seg[0]][it.DocumentID] = it.Text
+			f.tags[k] = it.Tags
 			out.DocumentIDs = append(out.DocumentIDs, it.DocumentID)
 		}
 		writeJSON(w, http.StatusOK, out)
@@ -430,4 +456,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(b)
+}
+
+func sameSet(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }

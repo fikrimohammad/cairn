@@ -3,20 +3,22 @@ package releasesync
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/fikrimohammad/cairn/internal/hindsight"
 )
 
 // expected is what verify compares Hindsight with. Hindsight returns no document text to hash, so documents are
-// compared by id and size.
+// compared by id, size and repo tags.
 type expected struct {
 	Docs   map[string]map[string]int `json:"docs"`   // knowledge bank → document id → UTF-8 byte length
+	Tags   map[string][]string       `json:"tags"`   // "bank/document id" → repo tags; nil in a state from before them
 	Chains map[string]string         `json:"chains"` // chain bank → pinned text
 }
 
 func (t target) expected() expected {
-	e := expected{Docs: map[string]map[string]int{}, Chains: t.Chains}
+	e := expected{Docs: map[string]map[string]int{}, Tags: repoTags(t), Chains: t.Chains}
 	for bank, docs := range t.Docs {
 		e.Docs[bank] = map[string]int{}
 		for id, text := range docs {
@@ -30,6 +32,9 @@ func (t target) expected() expected {
 func (s *Syncer) verify(ctx context.Context, e expected) ([]string, error) {
 	var drift []string
 	add := func(format string, a ...any) { drift = append(drift, fmt.Sprintf(format, a...)) }
+	if e.Tags == nil {
+		add("the applied release was synced before documents carried repo tags")
+	}
 
 	kbanks, err := s.Hindsight.KnowledgeBanks(ctx)
 	if err != nil {
@@ -58,6 +63,8 @@ func (s *Syncer) verify(ctx context.Context, e expected) ([]string, error) {
 				add("%s/%s is not in the release", bank, d.ID)
 			case d.SizeBytes != size:
 				add("%s/%s is %d bytes, the release has %d", bank, d.ID, d.SizeBytes, size)
+			case e.Tags != nil && !sameSet(d.Tags, e.Tags[bank+"/"+d.ID]):
+				add("%s/%s is tagged %v, the release has %v", bank, d.ID, d.Tags, e.Tags[bank+"/"+d.ID])
 			}
 		}
 		for _, id := range sortedKeys(e.Docs[bank]) {
@@ -88,4 +95,11 @@ func (s *Syncer) verify(ctx context.Context, e expected) ([]string, error) {
 		}
 	}
 	return drift, nil
+}
+
+func sameSet(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }
