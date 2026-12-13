@@ -38,6 +38,8 @@ func TestMustBlock(t *testing.T) {
 		{j("hubungi ", "0812-3456-7890."), "phone_national"},
 		{j("call ", "(415) 555-0142"), "phone_national"},
 		{j("call ", "415.555.0142 today"), "phone_national"},
+		{j("wa ", "081234567890"), "phone_national"},
+		{j("path /tmp/0371/x and call ", "0812-3456-7890"), "phone_national"}, // a path elsewhere on the line hides nothing
 	}
 	for _, c := range cases {
 		hits := Scan(c.text)
@@ -67,6 +69,10 @@ func TestMustPass(t *testing.T) {
 		"Timeouts are 30s; retries are 3 with backoff 0.5s, 1s.",
 		"Release tags look like v2026.12.04.1.",
 		"Order total 1234567 cents.",
+		"S=/tmp/claude-1000/s/037178817774/scratchpad;",
+		"cp apply.go /tmp/claude-1000/s/0371788177…",
+		`C:\\Users\\dev\\081234567890\\notes.txt`,
+		"https://example.com/u/+62-812-3456-7890",
 	}
 	for _, text := range cases {
 		if hits := Scan(text); len(hits) != 0 {

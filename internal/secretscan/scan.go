@@ -1,5 +1,6 @@
 // Package secretscan finds secrets and contact details in text, bluntly: it blocks a PR rather than redacting, so a
-// false positive costs one reword and the patterns carry no exclusions. It is independent of the Hindsight redactor.
+// false positive costs one reword and the patterns carry one exclusion: a phone-shaped number in a path (beside a
+// slash or backslash) is an id, not a phone. It is independent of the Hindsight redactor.
 package secretscan
 
 import (
@@ -17,6 +18,9 @@ type pattern struct {
 	label string
 	re    *regexp.Regexp
 }
+
+// pathSafe labels skip a match beside a slash or backslash: a path segment, not a hit.
+var pathSafe = map[string]bool{"phone_international": true, "phone_national": true}
 
 // patterns are Go RE2; order only decides the order of hits on one line.
 var patterns = []pattern{
@@ -53,10 +57,23 @@ func Scan(text string) []Hit {
 	var hits []Hit
 	for i, line := range strings.Split(text, "\n") {
 		for _, p := range patterns {
-			if p.re.MatchString(line) {
+			if p.matches(line) {
 				hits = append(hits, Hit{Line: i + 1, Label: p.label})
 			}
 		}
 	}
 	return hits
+}
+
+func (p pattern) matches(line string) bool {
+	if !pathSafe[p.label] {
+		return p.re.MatchString(line)
+	}
+	slash := func(i int) bool { return i >= 0 && i < len(line) && (line[i] == '/' || line[i] == '\\') }
+	for _, m := range p.re.FindAllStringIndex(line, -1) {
+		if !slash(m[0]-1) && !slash(m[1]) {
+			return true
+		}
+	}
+	return false
 }

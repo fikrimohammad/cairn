@@ -28,6 +28,7 @@ commands:
   command   apply the slash commands in a PR comment (--author, --body-file) and print the replies
   bot       bot check|token|comment|tag --repo owner/name: act as the cairn bot App
   promote   run the weekly promotion now; --dry-run prints the PRs it would open and opens nothing
+  scan      [--bank B]...: scan the banks for secrets and contact details; reports labels and ids, never values
   version   print the version
   help      print this help
 `
@@ -42,6 +43,7 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"bot":      runBot,
 	"command":  runCommand,
 	"promote":  runPromote,
+	"scan":     runScan,
 	"version": func(_ []string, stdout, _ io.Writer) int {
 		sayf(stdout, "%s\n", version)
 		return 0

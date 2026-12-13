@@ -238,6 +238,87 @@ func (c *Client) Pending(ctx context.Context, bank string) (int, error) {
 	return r.Operations + r.Consolidation, err
 }
 
+// Text is one stored text: a fact or a document.
+type Text struct {
+	ID   string
+	Text string
+}
+
+// Facts lists every fact of a memory bank, each as its text and, on the next lines, its context.
+func (c *Client) Facts(ctx context.Context, bank string) ([]Text, error) {
+	var out []Text
+	for {
+		var page struct {
+			Items []struct {
+				ID      string `json:"id"`
+				Text    string `json:"text"`
+				Context string `json:"context"`
+			} `json:"items"`
+			Total int `json:"total"`
+		}
+		q := "?limit=500&offset=" + strconv.Itoa(len(out))
+		if err := c.do(ctx, "list facts", http.MethodGet, "/v1/default/banks/"+url.PathEscape(bank)+"/memories/list"+q, nil, &page); err != nil {
+			return nil, err
+		}
+		for _, it := range page.Items {
+			out = append(out, Text{it.ID, strings.TrimSuffix(it.Text+"\n"+it.Context, "\n")})
+		}
+		if len(page.Items) == 0 || len(out) >= page.Total {
+			return out, nil
+		}
+	}
+}
+
+// MemoryDocuments returns every document a memory bank stores, with its original text.
+func (c *Client) MemoryDocuments(ctx context.Context, bank string) ([]Text, error) {
+	path := "/v1/default/banks/" + url.PathEscape(bank) + "/documents"
+	var ids []string
+	for {
+		var page struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+			Total int `json:"total"`
+		}
+		if err := c.do(ctx, "list documents", http.MethodGet, path+"?limit=500&offset="+strconv.Itoa(len(ids)), nil, &page); err != nil {
+			return nil, err
+		}
+		for _, it := range page.Items {
+			ids = append(ids, it.ID)
+		}
+		if len(page.Items) == 0 || len(ids) >= page.Total {
+			break
+		}
+	}
+	out := make([]Text, 0, len(ids))
+	for _, id := range ids {
+		var d struct {
+			Text string `json:"original_text"`
+		}
+		if err := c.do(ctx, "get document", http.MethodGet, path+"/"+url.PathEscape(id), nil, &d); err != nil {
+			return nil, err
+		}
+		out = append(out, Text{id, d.Text})
+	}
+	return out, nil
+}
+
+// DocumentText returns a knowledge-bank document's text: its passages, in order.
+func (c *Client) DocumentText(ctx context.Context, bank, id string) (string, error) {
+	var d struct {
+		Passages []struct {
+			Text string `json:"text"`
+		} `json:"passages"`
+	}
+	err := c.do(ctx, "get document", http.MethodGet,
+		"/v1/default/knowledge-banks/"+url.PathEscape(bank)+"/documents/"+url.PathEscape(id), nil, &d)
+	texts := make([]string, len(d.Passages))
+	for i, p := range d.Passages {
+		texts[i] = p.Text
+	}
+	return strings.Join(texts, "\n"), err
+}
+
 // listIDs pages through a bank listing ({"banks": [{"bank_id": ...}], "total": n}).
 func (c *Client) listIDs(ctx context.Context, op, path string, limit int) ([]string, error) {
 	var out []string

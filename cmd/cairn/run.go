@@ -17,6 +17,9 @@ const (
 	syncEvery   = 10 * time.Minute
 	promoteDay  = time.Monday
 	promoteHour = 7
+	scanDay     = time.Monday // before promote (pilot-ops.md)
+	scanHour    = 6
+	scanMinute  = 30
 )
 
 // runScheduled runs every scheduled job until SIGTERM or SIGINT, then lets the current runs finish and exits 0.
@@ -63,6 +66,19 @@ func runScheduled(args []string, stdout, stderr io.Writer) int {
 		sayf(stdout, "cairn: promoting every %s at %02d:00 (%s)\n", promoteDay, promoteHour, time.Local)
 	default:
 		sayf(stderr, "cairn run: CAIRN_PROMOTE is %q, want weekly or unset\n", p)
+		return 2
+	}
+	switch s := os.Getenv("CAIRN_SCAN"); s {
+	case "":
+	case "weekly":
+		jobs = append(jobs, schedule.Job{Name: "scan", Next: schedule.Weekly(scanDay, scanHour, scanMinute),
+			Run: func(ctx context.Context) (string, error) {
+				r, err := env.scan(ctx, nil)
+				return r.Summary(), err
+			}})
+		sayf(stdout, "cairn: scanning every %s at %02d:%02d (%s)\n", scanDay, scanHour, scanMinute, time.Local)
+	default:
+		sayf(stderr, "cairn run: CAIRN_SCAN is %q, want weekly or unset\n", s)
 		return 2
 	}
 	schedule.Run(ctx, jobs, stdout)

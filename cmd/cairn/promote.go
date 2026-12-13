@@ -56,12 +56,8 @@ func (e syncEnv) pipeline(ctx context.Context, dryRun bool, out io.Writer) (*pro
 	if err != nil {
 		return nil, err
 	}
-	personal := os.Getenv("CAIRN_PERSONAL_BANK")
-	if personal == "" {
-		personal = "claude-code"
-	}
 	pl := &promote.Pipeline{
-		Promoter: &promote.Promoter{Hindsight: hindsight.New(e.hindsightURL, e.hindsightKey, nil), Personal: personal,
+		Promoter: &promote.Promoter{Hindsight: hindsight.New(e.hindsightURL, e.hindsightKey, nil), Personal: personalBank(),
 			Team: team, Poll: 5 * time.Second, Timeout: 15 * time.Minute, Now: time.Now},
 		Release:   e.syncer().LatestTree,
 		LLM:       llm,
